@@ -1,11 +1,17 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <NoWarn>$(NoWarn);MSB3277</NoWarn>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <AssemblyName>Civil3DMcpSacred</AssemblyName>
+    <Product>Civil3D MCP Sacred-LN</Product>
+    <Authors>Ing. Leonard Natividad</Authors>
+    <Company>Ing. Leonard Natividad</Company>
+    <Description>Plugin MCP para Civil 3D 2025. Version mejorada por Ing. Leonard Natividad. Base: Sacred-G/Civil3D-mcp (MIT).</Description>
+    <Copyright>Mejoras (c) 2026 Ing. Leonard Natividad. Base (c) Sacred-G, licencia MIT.</Copyright>
     <Civil3DReferencesPath Condition="'$(Civil3DReferencesPath)' == ''">..\C_References</Civil3DReferencesPath>
   </PropertyGroup>
   <Import Project="GeneratedVersion.props" />
@@ -42,3 +48,4 @@
     </Reference>
   </ItemGroup>
 </Project>
+

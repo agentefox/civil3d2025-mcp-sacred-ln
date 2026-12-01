@@ -164,6 +164,13 @@ public static class CommandDispatcher
       "getFeatureLine" => GradingCommands.GetFeatureLineAsync(parameters),
       "exportFeatureLineAsPolyline" => GradingCommands.ExportFeatureLineAsPolylineAsync(parameters),
       "createFeatureLine" => GradingCommands.CreateFeatureLineAsync(parameters),
+      "listSites" => SiteCommands.ListSitesAsync(),
+      "createSite" => SiteCommands.CreateSiteAsync(parameters),
+      "createFeatureLineFromObject" => SiteCommands.CreateFeatureLineFromObjectAsync(parameters),
+      "insertFeatureLinePIs" => FeatureLineEditCommands.InsertPIsAsync(parameters),
+      "insertFeatureLineMidpointPIs" => FeatureLineEditCommands.InsertMidpointPIsAsync(parameters),
+      "setFeatureLineElevations" => FeatureLineEditCommands.SetElevationsAsync(parameters),
+      "sendCommand" => FeatureLineEditCommands.SendCommandAsync(parameters),
       // Project / data shortcuts
       "listDataShortcuts" => DataShortcutCommands.ListDataShortcutsAsync(),
       "createDataShortcut" => DataShortcutCommands.CreateDataShortcutAsync(parameters),

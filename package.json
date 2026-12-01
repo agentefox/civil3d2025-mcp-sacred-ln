@@ -1,7 +1,7 @@
 {
-  "name": "civil3d-mcp",
-  "version": "1.2.1",
-  "description": "MCP server for interacting with Autodesk Civil 3D.",
+  "name": "civil3d2025-mcp-sacred-ln",
+  "version": "1.3.0",
+  "description": "MCP para Civil 3D 2025 - version mejorada por Ing. Leonard Natividad (base Sacred-G/Civil3D-mcp, MIT).",
   "main": "build/index.js",
   "type": "module",
   "engines": {
@@ -39,15 +39,18 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Sacred-G/Civil3D-mcp.git"
+    "url": "git+https://github.com/agentefox/civil3d2025-mcp-sacred-ln.git"
   },
   "keywords": [],
-  "author": "Steven Bouldin",
+  "author": "Ing. Leonard Natividad",
+  "contributors": [
+    "Steven Bouldin (Sacred-G, autor original de Civil3D-mcp)"
+  ],
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/Sacred-G/Civil3D-mcp/issues"
+    "url": "https://github.com/agentefox/civil3d2025-mcp-sacred-ln/issues"
   },
-  "homepage": "https://github.com/Sacred-G/Civil3D-mcp#readme",
+  "homepage": "https://github.com/agentefox/civil3d2025-mcp-sacred-ln#readme",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "cheerio": "^1.0.0",

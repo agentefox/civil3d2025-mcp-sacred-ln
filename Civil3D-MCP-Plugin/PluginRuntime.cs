@@ -26,7 +26,7 @@ public sealed class JsonRpcDispatchException : Exception
 
 public static class PluginRuntime
 {
-  public const int Port = 8080;
+  public const int Port = 8081; // 8080 lo usa civil3d2025-mcp-ln (Ing. Leonard Natividad)
 
   private static readonly object Sync = new();
   private static RpcTcpServer? _server;

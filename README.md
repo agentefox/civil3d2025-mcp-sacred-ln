@@ -1,3 +1,6 @@
+> **civil3d2025-mcp-sacred-ln v1.3.0** - version mejorada y firmada por **Ing. Leonard Natividad** para Civil 3D 2025 (net10.0-windows).
+> Basada en [Sacred-G/Civil3D-mcp](https://github.com/Sacred-G/Civil3D-mcp) (licencia MIT). Ver [MEJORAS-LN.md](./MEJORAS-LN.md).
+
 <div align="center">
   <img src="./image/civil3d_dynamic_mcp_blueprint/dffc9d11-a9c7-4794-bf73-ff1a39c72e3a.jpg" alt="Civil3D-MCP dynamic blueprint" width="420" />
 

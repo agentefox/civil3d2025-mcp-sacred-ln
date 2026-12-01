@@ -8,6 +8,18 @@ import { createLogger } from "../utils/logger.js";
 import { createRequestId, runWithRequestId } from "../utils/requestContext.js";
 import type { ToolCapability, ToolCatalogEntry, ToolDomain } from "./toolMetadata.js";
 
+// --- Optimizaciones Ing. Leonard Natividad (tokens y velocidad) ---
+// CIVIL3D_COMPACT=false vuelve al formato original (JSON con sangria + structuredContent).
+export const COMPACT_OUTPUT = process.env.CIVIL3D_COMPACT?.trim().toLowerCase() !== "false";
+export const APPROVALS_DISABLED = process.env.CIVIL3D_APPROVAL_MODE === "disabled";
+// CIVIL3D_TOOLS=civil3d_drawing,civil3d_surface,... limita las herramientas que se exponen.
+const TOOL_ALLOWLIST = process.env.CIVIL3D_TOOLS?.trim()
+  ? new Set(process.env.CIVIL3D_TOOLS.split(",").map((t) => t.trim()).filter(Boolean))
+  : undefined;
+function roundNumbers(_key: string, value: unknown) {
+  return typeof value === "number" && !Number.isInteger(value) ? Math.round(value * 10000) / 10000 : value;
+}
+
 type JsonObject = Record<string, unknown>;
 
 interface ToolProgressExtra {
@@ -176,10 +188,18 @@ async function executeExposure(
       `${exposure.displayName}: validated and executing '${actionName}'.`,
     );
     const response = await actionDefinition.execute(parsedArgs);
-    const validatedResponse = actionDefinition.responseSchema
-      ? actionDefinition.responseSchema.parse(response)
-      : response;
-    const serializedResponse = JSON.stringify(validatedResponse, null, 2);
+    // Leonard: validacion tolerante (si el plugin agrega o deja nulos campos, no fallar)
+    let validatedResponse: unknown = response;
+    if (actionDefinition.responseSchema) {
+      const checked = actionDefinition.responseSchema.safeParse(response);
+      validatedResponse = checked.success ? checked.data : response;
+    }
+    const serializedResponse = COMPACT_OUTPUT
+      ? JSON.stringify(validatedResponse, roundNumbers)
+      : JSON.stringify(validatedResponse, null, 2);
+    if (COMPACT_OUTPUT) {
+      return { content: [{ type: "text" as const, text: serializedResponse }] };
+    }
     const reportResource = maybeStoreReportResource(actionName, serializedResponse);
 
     return {
@@ -194,7 +214,7 @@ async function executeExposure(
           size: reportResource.size,
         }] : []),
       ],
-      structuredContent: { action: actionName, result: validatedResponse },
+      structuredContent: { action: actionName, result: validatedResponse as Record<string, unknown> },
     };
   };
 
@@ -339,6 +359,7 @@ export function registerSelectedDomainTools(
   exposures: DomainToolExposure[],
 ) {
   for (const exposure of exposures) {
+    if (TOOL_ALLOWLIST && !TOOL_ALLOWLIST.has(exposure.toolName)) continue;
     server.registerTool(
       exposure.toolName,
       {
@@ -346,10 +367,12 @@ export function registerSelectedDomainTools(
         description: exposure.description,
         inputSchema: {
           ...exposure.inputShape,
-          approvalToken: z.string().min(1).optional(),
-          idempotencyKey: z.string().min(1).max(128).optional(),
+          ...(APPROVALS_DISABLED ? {} : {
+            approvalToken: z.string().min(1).optional(),
+            idempotencyKey: z.string().min(1).max(128).optional(),
+          }),
         },
-        outputSchema: buildExposureOutputSchema(definition, exposure),
+        ...(COMPACT_OUTPUT ? {} : { outputSchema: buildExposureOutputSchema(definition, exposure) }),
         annotations: buildExposureAnnotations(definition, exposure),
       },
       createExposureHandler(definition, exposure),

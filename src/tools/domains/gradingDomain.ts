@@ -12,7 +12,7 @@ const FeatureLineSummarySchema = z.object({
   name: z.string().optional(),
   handle: z.string().optional(),
   layer: z.string().optional(),
-  style: z.string().optional(),
+  style: z.string().nullable().optional(),
 }).passthrough();
 
 const FeatureLineListResponseSchema = z.object({
@@ -23,7 +23,7 @@ const FeatureLineDetailResponseSchema = z.object({
   name: z.string(),
   handle: z.string(),
   layer: z.string(),
-  style: z.string(),
+  style: z.string().nullable(),
   length: z.number(),
   vertexCount: z.number(),
   vertices: z.array(Point3DSchema),
@@ -51,8 +51,24 @@ const canonicalGradingInputShape = {
     "feature_line_get",
     "feature_line_export_as_polyline",
     "feature_line_create",
+    "site_list",
+    "site_create",
+    "feature_line_from_object",
+    "feature_line_insert_pi",
+    "feature_line_insert_midpoints",
+    "feature_line_set_elevations",
   ]),
   name: z.string().optional(),
+  elevations: z.array(z.number()).optional().describe("Cotas para los PI nuevos (uno por segmento en feature_line_insert_midpoints)"),
+  updates: z.array(z.object({ index: z.number().int().optional(), x: z.number().optional(), y: z.number().optional(), elevation: z.number() })).optional().describe("Cambios de cota por indice o por x,y (feature_line_set_elevations)"),
+  siteName: z.string().optional().describe("Emplazamiento (Site) destino"),
+  displayMode: z.enum(["UseElevation", "FlattenToElevation"]).optional().describe("Site Display Mode"),
+  siteElevation: z.number().optional(),
+  nextAutoCounterParcel: z.number().int().optional(),
+  nextManualCounterParcel: z.number().int().optional(),
+  sourceHandle: z.string().optional().describe("Handle de la polilinea/linea/arco a convertir"),
+  eraseSource: z.boolean().optional(),
+  styleName: z.string().optional(),
   description: z.string().optional(),
   useProjection: z.boolean().optional(),
   surfaceName: z.string().optional(),
@@ -147,6 +163,54 @@ const FeatureLineCreateArgsSchema = z.object({
   points: z.array(Point3DSchema).min(2),
   name: z.string().optional(),
   layer: z.string().optional(),
+  siteName: z.string().optional(),
+});
+
+const FeatureLineInsertPiArgsSchema = z.object({
+  action: z.literal("feature_line_insert_pi"),
+  name: z.string(),
+  points: z.array(Point3DSchema).min(1),
+});
+
+const FeatureLineInsertMidpointsArgsSchema = z.object({
+  action: z.literal("feature_line_insert_midpoints"),
+  name: z.string(),
+  elevations: z.array(z.number()).optional(),
+});
+
+const FeatureLineSetElevationsArgsSchema = z.object({
+  action: z.literal("feature_line_set_elevations"),
+  name: z.string(),
+  updates: z.array(z.object({
+    index: z.number().int().optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    elevation: z.number(),
+  })).min(1),
+});
+
+const SiteListArgsSchema = z.object({
+  action: z.literal("site_list"),
+});
+
+const SiteCreateArgsSchema = z.object({
+  action: z.literal("site_create"),
+  name: z.string(),
+  description: z.string().optional(),
+  displayMode: z.enum(["UseElevation", "FlattenToElevation"]).optional(),
+  siteElevation: z.number().optional(),
+  nextAutoCounterParcel: z.number().int().optional(),
+  nextManualCounterParcel: z.number().int().optional(),
+});
+
+const FeatureLineFromObjectArgsSchema = z.object({
+  action: z.literal("feature_line_from_object"),
+  sourceHandle: z.string(),
+  siteName: z.string().optional(),
+  name: z.string().optional(),
+  layer: z.string().optional(),
+  styleName: z.string().optional(),
+  eraseSource: z.boolean().optional(),
 });
 
 export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
@@ -354,6 +418,102 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
           points: args.points,
           name: args.name ?? null,
           layer: args.layer ?? "0",
+          siteName: args.siteName ?? null,
+        }),
+      ),
+    },
+    feature_line_insert_pi: {
+      action: "feature_line_insert_pi",
+      inputSchema: FeatureLineInsertPiArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["insertFeatureLinePIs"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("insertFeatureLinePIs", {
+          name: args.name,
+          points: args.points,
+        }),
+      ),
+    },
+    feature_line_insert_midpoints: {
+      action: "feature_line_insert_midpoints",
+      inputSchema: FeatureLineInsertMidpointsArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["insertFeatureLineMidpointPIs"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("insertFeatureLineMidpointPIs", {
+          name: args.name,
+          elevations: args.elevations ?? [],
+        }),
+      ),
+    },
+    feature_line_set_elevations: {
+      action: "feature_line_set_elevations",
+      inputSchema: FeatureLineSetElevationsArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["setFeatureLineElevations"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("setFeatureLineElevations", {
+          name: args.name,
+          updates: args.updates,
+        }),
+      ),
+    },
+    site_list: {
+      action: "site_list",
+      inputSchema: SiteListArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["query", "inspect"],
+      requiresActiveDrawing: true,
+      safeForRetry: true,
+      pluginMethods: ["listSites"],
+      execute: async () => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("listSites", {}),
+      ),
+    },
+    site_create: {
+      action: "site_create",
+      inputSchema: SiteCreateArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["create"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["createSite"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("createSite", {
+          name: args.name,
+          description: args.description ?? null,
+          displayMode: args.displayMode ?? null,
+          siteElevation: args.siteElevation ?? null,
+          nextAutoCounterParcel: args.nextAutoCounterParcel ?? null,
+          nextManualCounterParcel: args.nextManualCounterParcel ?? null,
+        }),
+      ),
+    },
+    feature_line_from_object: {
+      action: "feature_line_from_object",
+      inputSchema: FeatureLineFromObjectArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["create"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["createFeatureLineFromObject"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("createFeatureLineFromObject", {
+          sourceHandle: args.sourceHandle,
+          siteName: args.siteName ?? null,
+          name: args.name ?? null,
+          layer: args.layer ?? null,
+          styleName: args.styleName ?? null,
+          eraseSource: args.eraseSource ?? true,
         }),
       ),
     },
@@ -362,7 +522,7 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_grading",
       displayName: "Civil 3D Grading",
-      description: "Lists, inspects, creates, deletes, and analyzes Civil 3D grading groups, gradings, and feature lines through a single domain tool.",
+      description: "Lists, inspects, creates, deletes, and analyzes Civil 3D sites (emplazamientos), grading groups, gradings, and feature lines through a single domain tool. site_create sets name, display mode and parcel counters; feature_line_from_object converts a polyline/line/arc (by handle) into a feature line in a site. feature_line_insert_pi adds PIs at points, feature_line_insert_midpoints adds one PI at the middle of every segment (optional elevations), feature_line_set_elevations changes vertex elevations by index or x,y.",
       inputShape: canonicalGradingInputShape,
       supportedActions: [
         "group_list",
@@ -380,6 +540,12 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
         "feature_line_get",
         "feature_line_export_as_polyline",
         "feature_line_create",
+        "site_list",
+        "site_create",
+        "feature_line_from_object",
+        "feature_line_insert_pi",
+        "feature_line_insert_midpoints",
+        "feature_line_set_elevations",
       ],
       resolveAction: (rawArgs) => ({
         action: String(rawArgs.action ?? ""),

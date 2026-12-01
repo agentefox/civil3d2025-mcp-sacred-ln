@@ -421,6 +421,7 @@ public static class GradingCommands
   {
     var name = PluginRuntime.GetOptionalString(parameters, "name");
     var layer = PluginRuntime.GetOptionalString(parameters, "layer") ?? "0";
+    var siteName = PluginRuntime.GetOptionalString(parameters, "siteName");
     var pointsNode = PluginRuntime.GetParameter(parameters, "points") as JsonArray;
 
     if (pointsNode == null || pointsNode.Count < 2)
@@ -445,6 +446,14 @@ public static class GradingCommands
       // Get or find a site to add the feature line to
       var siteIds = civilDoc.GetSiteIds().Cast<ObjectId>();
       var firstSiteId = siteIds.FirstOrDefault();
+      if (!string.IsNullOrWhiteSpace(siteName))
+      {
+        firstSiteId = SiteCommands.FindSiteId(civilDoc, transaction, siteName);
+        if (firstSiteId.IsNull)
+        {
+          throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND", $"Site '{siteName}' not found.");
+        }
+      }
 
       // Build a Point3dCollection for the feature line
       var pointCollection = new Point3dCollection();
