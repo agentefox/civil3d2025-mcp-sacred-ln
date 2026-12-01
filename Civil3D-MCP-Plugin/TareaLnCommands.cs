@@ -327,15 +327,16 @@ public static class TareaLnCommands
   private static ObjectId FindStyle(Autodesk.Civil.DatabaseServices.Styles.LabelStyleCollection collection, Transaction tr, string? name)
   {
     if (string.IsNullOrWhiteSpace(name)) return ObjectId.Null;
+    var names = new List<string>();
     foreach (ObjectId id in collection)
     {
-      if (tr.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Styles.LabelStyle st
-          && string.Equals(st.Name, name, StringComparison.OrdinalIgnoreCase))
+      if (tr.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Styles.LabelStyle st)
       {
-        return id;
+        if (string.Equals(st.Name, name, StringComparison.OrdinalIgnoreCase)) return id;
+        names.Add(st.Name);
       }
     }
-    throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND", $"Label style '{name}' not found.");
+    throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND", $"Label style '{name}' not found. Available: {string.Join(", ", names)}");
   }
 
   private static CivilFeatureLine FindFeatureLine(Database database, Transaction tr, string? name, string? handle, OpenMode mode)
