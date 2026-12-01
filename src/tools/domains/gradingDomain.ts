@@ -601,6 +601,8 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
         "feature_line_insert_pi",
         "feature_line_insert_midpoints",
         "feature_line_set_elevations",
+        "feature_line_segments",
+        "feature_line_label_segments",
       ],
       resolveAction: (rawArgs) => ({
         action: String(rawArgs.action ?? ""),
