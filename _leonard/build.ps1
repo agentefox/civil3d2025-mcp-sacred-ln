@@ -45,7 +45,7 @@ try {
   Write-Host "   Bundle actualizado: $newName"
   $xml = @"
 <?xml version="1.0" encoding="utf-8"?>
-<ApplicationPackage SchemaVersion="1.0" AutodeskProduct="AutoCAD" ProductType="Application" Name="Civil3D MCP Sacred-LN" Description="MCP para Civil 3D 2025. Version mejorada y firmada por Ing. Leonard Natividad. Base: Sacred-G/Civil3D-mcp (MIT)." AppVersion="1.3.0" Author="Ing. Leonard Natividad" ProductCode="{6B1E2C4A-5D7F-4A31-9C8E-2F0A1B3C5D7E}" UpgradeCode="{0E4B7A2C-91D3-4F58-B6A0-3C2D1E5F7A9B}">
+<ApplicationPackage SchemaVersion="1.0" AutodeskProduct="AutoCAD" ProductType="Application" Name="Civil3D MCP Sacred-LN" Description="MCP para Civil 3D 2025. Version mejorada y firmada por Ing. Leonard Natividad. Base: Sacred-G/Civil3D-mcp (MIT)." AppVersion="1.4.0" Author="Ing. Leonard Natividad" ProductCode="{6B1E2C4A-5D7F-4A31-9C8E-2F0A1B3C5D7E}" UpgradeCode="{0E4B7A2C-91D3-4F58-B6A0-3C2D1E5F7A9B}">
   <CompanyDetails Name="Ing. Leonard Natividad" />
   <Components>
     <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R25.0" SeriesMax="R25.0" />

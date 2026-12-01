@@ -1,0 +1,404 @@
+using System.Text.Json.Nodes;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.Geometry;
+using Autodesk.Civil.DatabaseServices;
+using CivilFeatureLine = Autodesk.Civil.DatabaseServices.FeatureLine;
+using AcEntity = Autodesk.AutoCAD.DatabaseServices.Entity;
+
+namespace Civil3DMcpPlugin;
+
+/// <summary>
+/// Consultas y etiquetas de alto nivel para resolver tareas en una sola llamada:
+/// analisis inverso de parcelas, segmentos de lineas caracteristicas y etiquetas de segmento.
+/// civil3d2025-mcp-sacred-ln - Ing. Leonard Natividad.
+/// </summary>
+public static class TareaLnCommands
+{
+  // ------------------------------------------------------------------ parcelInverse
+  // { siteName?, parcelName? | handle?, counterclockwise?, startIndex?, segments? }
+  public static Task<object?> ParcelInverseAsync(JsonObject? parameters)
+  {
+    var siteName = PluginRuntime.GetOptionalString(parameters, "siteName");
+    var parcelName = PluginRuntime.GetOptionalString(parameters, "parcelName");
+    var handle = PluginRuntime.GetOptionalString(parameters, "handle");
+    var ccw = PluginRuntime.GetOptionalBool(parameters, "counterclockwise") ?? false;
+    var startIndex = PluginRuntime.GetOptionalInt(parameters, "startIndex") ?? 0;
+    var maxSegments = PluginRuntime.GetOptionalInt(parameters, "segments");
+
+    return CivilExecution.ReadAsync<object?>((doc, civilDoc, database, transaction) =>
+    {
+      var parcel = FindParcel(civilDoc, database, transaction, siteName, parcelName, handle);
+      if (parcel.BaseCurve is not Polyline pl || pl.NumberOfVertices < 2)
+      {
+        throw new JsonRpcDispatchException("CIVIL3D.API_ERROR", "Parcel base curve is not a polyline.");
+      }
+
+      var n = pl.NumberOfVertices;
+      var pts = Enumerable.Range(0, n).Select(i => pl.GetPoint2dAt(i)).ToList();
+      var bulges = Enumerable.Range(0, n).Select(i => pl.GetBulgeAt(i)).ToList();
+
+      // Orden horario como el cuadro Parcel Properties > Analysis (por defecto).
+      var area2 = 0.0;
+      for (var i = 0; i < n; i++)
+      {
+        var a = pts[i];
+        var b = pts[(i + 1) % n];
+        area2 += a.X * b.Y - b.X * a.Y;
+      }
+      var polylineIsCcw = area2 > 0;
+      var reverse = ccw ? !polylineIsCcw : polylineIsCcw;
+
+      var order = Enumerable.Range(0, n).ToList();
+      var segBulge = new List<double>();
+      if (!reverse)
+      {
+        order = order.Skip(startIndex % n).Concat(order.Take(startIndex % n)).ToList();
+        segBulge = order.Select(i => bulges[i]).ToList();
+      }
+      else
+      {
+        var s = startIndex % n;
+        order = Enumerable.Range(0, n).Select(k => ((s - k) % n + n) % n).ToList();
+        // al invertir, el segmento de i hacia i-1 usa el bulge de i-1 con signo cambiado
+        segBulge = order.Select(i => -bulges[((i - 1) % n + n) % n]).ToList();
+      }
+
+      var pob = pts[order[0]];
+      var segments = new List<Dictionary<string, object?>>();
+      var count = maxSegments.HasValue ? Math.Min(maxSegments.Value, n) : n;
+      for (var k = 0; k < count; k++)
+      {
+        var a = pts[order[k]];
+        var b = pts[order[(k + 1) % n]];
+        var bulge = segBulge[k];
+        var chord = a.GetDistanceTo(b);
+        var seg = new Dictionary<string, object?>
+        {
+          ["segment"] = k + 1,
+          ["type"] = Math.Abs(bulge) < 1e-9 ? "Line" : "Curve",
+        };
+        if (Math.Abs(bulge) < 1e-9)
+        {
+          seg["course"] = Bearing(a, b);
+          seg["length"] = Math.Round(chord, 3);
+        }
+        else
+        {
+          var delta = 4 * Math.Atan(Math.Abs(bulge));
+          var radius = chord / (2 * Math.Sin(delta / 2));
+          seg["length"] = Math.Round(radius * delta, 3);
+          seg["radius"] = Math.Round(radius, 3);
+          seg["delta"] = Dms(delta * 180 / Math.PI);
+          seg["chord"] = Math.Round(chord, 3);
+          seg["chordCourse"] = Bearing(a, b);
+        }
+        seg["north"] = Math.Round(b.Y, 4);
+        seg["east"] = Math.Round(b.X, 4);
+        segments.Add(seg);
+      }
+
+      return new Dictionary<string, object?>
+      {
+        ["parcel"] = parcel.Name,
+        ["handle"] = CivilObjectUtils.GetHandle(parcel),
+        ["area"] = Math.Round(parcel.Area, 3),
+        ["order"] = ccw ? "counterclockwise" : "clockwise",
+        ["pointOfBeginning"] = new Dictionary<string, object?> { ["north"] = Math.Round(pob.Y, 4), ["east"] = Math.Round(pob.X, 4) },
+        ["segmentCount"] = n,
+        ["segments"] = segments,
+      };
+    });
+  }
+
+  // ------------------------------------------------------------------ featureLineSegments
+  // { name | handle } -> segmentos entre todos los puntos (PI y de elevacion) y lados agrupados
+  public static Task<object?> FeatureLineSegmentsAsync(JsonObject? parameters)
+  {
+    var name = PluginRuntime.GetOptionalString(parameters, "name");
+    var handle = PluginRuntime.GetOptionalString(parameters, "handle");
+    return CivilExecution.ReadAsync<object?>((doc, civilDoc, database, transaction) =>
+    {
+      var fl = FindFeatureLine(database, transaction, name, handle, OpenMode.ForRead);
+      var segs = Segments(fl);
+      var sides = Sides(segs);
+      return new Dictionary<string, object?>
+      {
+        ["name"] = fl.Name,
+        ["handle"] = fl.Handle.ToString(),
+        ["closed"] = fl.Closed,
+        ["length2d"] = Math.Round(fl.Length2D, 3),
+        ["piCount"] = fl.GetPoints(Autodesk.Civil.FeatureLinePointType.PIPoint).Count,
+        ["elevationPointCount"] = fl.GetPoints(Autodesk.Civil.FeatureLinePointType.ElevationPoint).Count,
+        ["segments"] = segs.Select(s => s.ToJson()).ToList(),
+        ["straightSides"] = sides.Select((s, i) => new Dictionary<string, object?>
+        {
+          ["side"] = i + 1,
+          ["segments"] = s.Select(x => x.Index).ToList(),
+          ["length"] = Math.Round(s.Sum(x => x.Length), 3),
+        }).ToList(),
+        ["arcs"] = segs.Count(s => s.IsArc),
+      };
+    });
+  }
+
+  // ------------------------------------------------------------------ featureLineLabelSegments
+  // { name | handle, mode: "straight_sides" | "segments" | "all", segments?: int[],
+  //   lineStyle?, curveStyle?, layer? }
+  public static Task<object?> FeatureLineLabelSegmentsAsync(JsonObject? parameters)
+  {
+    var name = PluginRuntime.GetOptionalString(parameters, "name");
+    var handle = PluginRuntime.GetOptionalString(parameters, "handle");
+    var mode = PluginRuntime.GetOptionalString(parameters, "mode") ?? "straight_sides";
+    var lineStyle = PluginRuntime.GetOptionalString(parameters, "lineStyle");
+    var curveStyle = PluginRuntime.GetOptionalString(parameters, "curveStyle");
+    var layer = PluginRuntime.GetOptionalString(parameters, "layer");
+    var wanted = new List<int>();
+    if (PluginRuntime.GetParameter(parameters, "segments") is JsonArray arr)
+    {
+      foreach (var node in arr)
+      {
+        if (node != null) wanted.Add(node.GetValue<int>());
+      }
+    }
+
+    return CivilExecution.WriteAsync<object?>((doc, civilDoc, database, transaction) =>
+    {
+      var fl = FindFeatureLine(database, transaction, name, handle, OpenMode.ForRead);
+      var segs = Segments(fl);
+      var root = civilDoc.Styles.LabelStyles;
+      var lineId = FindStyle(root.GeneralLineLabelStyles, transaction, lineStyle);
+      var curveId = FindStyle(root.GeneralCurveLabelStyles, transaction, curveStyle);
+
+      // posicion = parametro del feature line (indice de segmento + fraccion)
+      var targets = new List<(double Param, string Where)>();
+      if (mode == "straight_sides")
+      {
+        var sides = Sides(segs);
+        for (var i = 0; i < sides.Count; i++)
+        {
+          var side = sides[i];
+          var mid = side.Sum(x => x.Length) / 2;
+          foreach (var s in side)
+          {
+            if (mid <= s.Length)
+            {
+              targets.Add((s.Index + mid / s.Length, $"side {i + 1}"));
+              break;
+            }
+            mid -= s.Length;
+          }
+        }
+      }
+      else
+      {
+        var list = mode == "all" ? segs.Select(s => s.Index).ToList() : wanted;
+        foreach (var idx in list)
+        {
+          targets.Add((idx + 0.5, $"segment {idx}"));
+        }
+      }
+
+      var made = new List<Dictionary<string, object?>>();
+      foreach (var (param, where) in targets)
+      {
+        var id = !lineId.IsNull && !curveId.IsNull
+          ? GeneralSegmentLabel.Create(fl.ObjectId, param, lineId, curveId)
+          : GeneralSegmentLabel.Create(fl.ObjectId, param);
+        var label = (GeneralSegmentLabel)transaction.GetObject(id, OpenMode.ForWrite);
+        label.Layer = string.IsNullOrWhiteSpace(layer) ? fl.Layer : layer;
+        var seg = segs[(int)Math.Floor(param)];
+        made.Add(new Dictionary<string, object?>
+        {
+          ["at"] = where,
+          ["segment"] = seg.Index,
+          ["type"] = seg.IsArc ? "arc" : "line",
+          ["labeledLength"] = Math.Round(seg.Length, 3),
+          ["grade"] = seg.GradePercent,
+          ["handle"] = label.Handle.ToString(),
+        });
+      }
+
+      return new Dictionary<string, object?>
+      {
+        ["featureLine"] = fl.Name,
+        ["mode"] = mode,
+        ["lineStyle"] = lineId.IsNull ? "(por defecto)" : lineStyle,
+        ["curveStyle"] = curveId.IsNull ? "(por defecto)" : curveStyle,
+        ["labels"] = made,
+      };
+    });
+  }
+
+  // ------------------------------------------------------------------ helpers
+
+  private sealed class Seg
+  {
+    public int Index;
+    public Point3d A;
+    public Point3d B;
+    public double Length;
+    public double Chord;
+    public bool IsArc => Length - Chord > 1e-3;
+    public double? GradePercent => Length < 1e-9 ? null : Math.Round((B.Z - A.Z) / Length * 100, 2);
+
+    public Dictionary<string, object?> ToJson() => new()
+    {
+      ["index"] = Index,
+      ["type"] = IsArc ? "arc" : "line",
+      ["start"] = new[] { Math.Round(A.X, 3), Math.Round(A.Y, 3), Math.Round(A.Z, 3) },
+      ["end"] = new[] { Math.Round(B.X, 3), Math.Round(B.Y, 3), Math.Round(B.Z, 3) },
+      ["length"] = Math.Round(Length, 3),
+      ["grade"] = GradePercent,
+    };
+  }
+
+  private static List<Seg> Segments(CivilFeatureLine fl)
+  {
+    var all = fl.GetPoints(Autodesk.Civil.FeatureLinePointType.AllPoints).Cast<Point3d>().ToList();
+    var list = new List<Seg>();
+    for (var i = 0; i < all.Count - 1; i++)
+    {
+      var a = all[i];
+      var b = all[i + 1];
+      double len;
+      try
+      {
+        len = fl.GetDistanceAtParameter(i + 1) - fl.GetDistanceAtParameter(i);
+      }
+      catch
+      {
+        len = new Point2d(a.X, a.Y).GetDistanceTo(new Point2d(b.X, b.Y));
+      }
+      list.Add(new Seg
+      {
+        Index = i,
+        A = a,
+        B = b,
+        Length = len,
+        Chord = new Point2d(a.X, a.Y).GetDistanceTo(new Point2d(b.X, b.Y)),
+      });
+    }
+    return list;
+  }
+
+  /// <summary>Agrupa segmentos rectos colineales consecutivos (separados por puntos de elevacion).</summary>
+  private static List<List<Seg>> Sides(List<Seg> segs)
+  {
+    var sides = new List<List<Seg>>();
+    List<Seg>? current = null;
+    foreach (var s in segs)
+    {
+      if (s.IsArc)
+      {
+        current = null;
+        continue;
+      }
+      if (current != null)
+      {
+        var last = current[^1];
+        var d1 = new Vector2d(last.B.X - last.A.X, last.B.Y - last.A.Y);
+        var d2 = new Vector2d(s.B.X - s.A.X, s.B.Y - s.A.Y);
+        if (d1.Length > 1e-9 && d2.Length > 1e-9 && Math.Abs(d1.GetNormal().DotProduct(d2.GetNormal()) - 1) < 1e-6)
+        {
+          current.Add(s);
+          continue;
+        }
+      }
+      current = new List<Seg> { s };
+      sides.Add(current);
+    }
+    // lado que cruza el cierre de una linea cerrada
+    if (sides.Count > 1 && segs.Count > 0 && !segs[0].IsArc && !segs[^1].IsArc
+        && sides[0][0].Index == 0 && sides[^1][^1].Index == segs.Count - 1)
+    {
+      var last = sides[^1][^1];
+      var first = sides[0][0];
+      var d1 = new Vector2d(last.B.X - last.A.X, last.B.Y - last.A.Y);
+      var d2 = new Vector2d(first.B.X - first.A.X, first.B.Y - first.A.Y);
+      if (Math.Abs(d1.GetNormal().DotProduct(d2.GetNormal()) - 1) < 1e-6)
+      {
+        sides[^1].AddRange(sides[0]);
+        sides.RemoveAt(0);
+      }
+    }
+    return sides;
+  }
+
+  private static ObjectId FindStyle(Autodesk.Civil.DatabaseServices.Styles.LabelStyleCollection collection, Transaction tr, string? name)
+  {
+    if (string.IsNullOrWhiteSpace(name)) return ObjectId.Null;
+    foreach (ObjectId id in collection)
+    {
+      if (tr.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Styles.LabelStyle st
+          && string.Equals(st.Name, name, StringComparison.OrdinalIgnoreCase))
+      {
+        return id;
+      }
+    }
+    throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND", $"Label style '{name}' not found.");
+  }
+
+  private static CivilFeatureLine FindFeatureLine(Database database, Transaction tr, string? name, string? handle, OpenMode mode)
+  {
+    if (!string.IsNullOrWhiteSpace(handle))
+    {
+      var id = database.GetObjectId(false, new Handle(Convert.ToInt64(handle, 16)), 0);
+      return (CivilFeatureLine)tr.GetObject(id, mode);
+    }
+    var ms = (BlockTableRecord)tr.GetObject(CivilObjectUtils.GetModelSpaceBlockId(database, tr), OpenMode.ForRead);
+    foreach (ObjectId id in ms)
+    {
+      if (id.ObjectClass.DxfName != "AECC_FEATURE_LINE") continue;
+      var fl = (CivilFeatureLine)tr.GetObject(id, mode);
+      if (string.Equals(fl.Name, name, StringComparison.OrdinalIgnoreCase)) return fl;
+    }
+    throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND", $"Feature line '{name ?? handle}' not found.");
+  }
+
+  private static Parcel FindParcel(Autodesk.Civil.ApplicationServices.CivilDocument civilDoc, Database database, Transaction tr,
+    string? siteName, string? parcelName, string? handle)
+  {
+    if (!string.IsNullOrWhiteSpace(handle))
+    {
+      var id = database.GetObjectId(false, new Handle(Convert.ToInt64(handle, 16)), 0);
+      return (Parcel)tr.GetObject(id, OpenMode.ForRead);
+    }
+    Parcel? only = null;
+    var count = 0;
+    foreach (ObjectId sid in civilDoc.GetSiteIds())
+    {
+      var site = (Site)tr.GetObject(sid, OpenMode.ForRead);
+      if (!string.IsNullOrWhiteSpace(siteName) && !string.Equals(site.Name, siteName, StringComparison.OrdinalIgnoreCase)) continue;
+      foreach (ObjectId pid in site.GetParcelIds())
+      {
+        var p = (Parcel)tr.GetObject(pid, OpenMode.ForRead);
+        count++;
+        only = p;
+        if (!string.IsNullOrWhiteSpace(parcelName) && string.Equals(p.Name, parcelName, StringComparison.OrdinalIgnoreCase)) return p;
+      }
+    }
+    if (string.IsNullOrWhiteSpace(parcelName) && count == 1 && only != null) return only;
+    throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND",
+      string.IsNullOrWhiteSpace(parcelName) ? $"There are {count} parcels; give parcelName or handle." : $"Parcel '{parcelName}' not found.");
+  }
+
+  /// <summary>Rumbo como en Civil 3D: N3° 48' 55"W.</summary>
+  private static string Bearing(Point2d a, Point2d b)
+  {
+    var dE = b.X - a.X;
+    var dN = b.Y - a.Y;
+    var ang = Math.Atan2(Math.Abs(dE), Math.Abs(dN)) * 180 / Math.PI;
+    var ns = dN >= 0 ? "N" : "S";
+    var ew = dE >= 0 ? "E" : "W";
+    return $"{ns}{Dms(ang)}{ew}";
+  }
+
+  private static string Dms(double deg)
+  {
+    var totalSec = Math.Round(deg * 3600);
+    var d = (int)(totalSec / 3600);
+    var m = (int)((totalSec - d * 3600) / 60);
+    var s = (int)(totalSec - d * 3600 - m * 60);
+    return $"{d}° {m:00}' {s:00}\"";
+  }
+}

@@ -31,3 +31,14 @@ Variables de entorno del servidor:
 ## Correcciones
 - Esquemas con tuplas reemplazados por arreglos de longitud 2 (parcel, section).
 - Estilo de feature line opcional.
+
+## v1.4.0 (01/12/2026) - tareas en una sola llamada
+- `civil3d_parcel` accion `inverse`: tabla del analisis inverso de Parcel Properties > Analysis
+  (curso/rumbo, norte, este y longitud por segmento; curvas con radio, delta y cuerda).
+  Si el dibujo tiene una sola parcela no hace falta indicar nombre.
+- `civil3d_grading` accion `feature_line_segments`: todos los segmentos (linea/arco, longitud 2D,
+  pendiente) y los lados rectos agrupados aunque los corten puntos de elevacion.
+- `civil3d_grading` accion `feature_line_label_segments`: etiquetas de segmento con estilo de linea
+  y de curva; `mode=straight_sides` pone una etiqueta al centro de cada lado recto.
+- `_leonard/informe/informe.cjs`: genera el Word de la tarea desde un JSON (formato acordado).
+- `_leonard/actualizar.bat`: git pull + compilar + firmar + instalar.

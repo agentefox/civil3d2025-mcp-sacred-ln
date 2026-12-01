@@ -171,6 +171,9 @@ public static class CommandDispatcher
       "insertFeatureLineMidpointPIs" => FeatureLineEditCommands.InsertMidpointPIsAsync(parameters),
       "setFeatureLineElevations" => FeatureLineEditCommands.SetElevationsAsync(parameters),
       "sendCommand" => FeatureLineEditCommands.SendCommandAsync(parameters),
+      "parcelInverse" => TareaLnCommands.ParcelInverseAsync(parameters),
+      "featureLineSegments" => TareaLnCommands.FeatureLineSegmentsAsync(parameters),
+      "featureLineLabelSegments" => TareaLnCommands.FeatureLineLabelSegmentsAsync(parameters),
       // Project / data shortcuts
       "listDataShortcuts" => DataShortcutCommands.ListDataShortcutsAsync(),
       "createDataShortcut" => DataShortcutCommands.CreateDataShortcutAsync(parameters),

@@ -51,7 +51,12 @@ const canonicalParcelInputShape = {
     "edit",
     "lot_line_adjust",
     "report",
+    "inverse",
   ]),
+  handle: z.string().optional().describe("Handle de la parcela (inverse)"),
+  counterclockwise: z.boolean().optional().describe("inverse: recorrer en sentido antihorario"),
+  startIndex: z.number().int().optional().describe("inverse: vertice de inicio (0 = punto de inicio por defecto)"),
+  segments: z.number().int().optional().describe("inverse: cuantos segmentos devolver (por defecto todos)"),
   siteName: z.string().optional(),
   parcelName: z.string().optional(),
   name: z.string().optional(),
@@ -125,9 +130,38 @@ const ParcelReportArgsSchema = z.object({
   units: z.enum(["sqft", "acres", "sqm", "ha"]).optional(),
 });
 
+const ParcelInverseArgsSchema = z.object({
+  action: z.literal("inverse"),
+  siteName: z.string().optional(),
+  parcelName: z.string().optional(),
+  handle: z.string().optional(),
+  counterclockwise: z.boolean().optional(),
+  startIndex: z.number().int().optional(),
+  segments: z.number().int().optional(),
+});
+
 export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
   domain: "parcel",
   actions: {
+    inverse: {
+      action: "inverse",
+      inputSchema: ParcelInverseArgsSchema,
+      responseSchema: GenericParcelResponseSchema,
+      capabilities: ["query", "inspect", "analyze"],
+      requiresActiveDrawing: true,
+      safeForRetry: true,
+      pluginMethods: ["parcelInverse"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("parcelInverse", {
+          siteName: args.siteName,
+          parcelName: args.parcelName,
+          handle: args.handle,
+          counterclockwise: args.counterclockwise ?? false,
+          startIndex: args.startIndex ?? 0,
+          segments: args.segments,
+        }),
+      ),
+    },
     list_sites: {
       action: "list_sites",
       inputSchema: ParcelListSitesArgsSchema,
@@ -247,9 +281,9 @@ export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_parcel",
       displayName: "Civil 3D Parcel",
-      description: "Reads, creates, edits, adjusts, and reports Civil 3D parcel and site data through a single domain tool.",
+      description: "Reads, creates, edits, adjusts, and reports Civil 3D parcel and site data through a single domain tool. inverse returns the Parcel Properties > Analysis inverse table (course, north, east, length per segment, clockwise from the point of beginning).",
       inputShape: canonicalParcelInputShape,
-      supportedActions: ["list_sites", "list", "get", "create", "edit", "lot_line_adjust", "report"],
+      supportedActions: ["list_sites", "list", "get", "create", "edit", "lot_line_adjust", "report", "inverse"],
       resolveAction: (rawArgs) => ({
         action: String(rawArgs.action ?? ""),
         args: rawArgs,

@@ -15,7 +15,7 @@ public sealed class PluginEntry : IExtensionApplication
     {
       PluginRuntime.StartServer();
       PluginLog.Info("PluginEntry", $"Civil3D MCP plugin initialized on port {PluginRuntime.Port}. Log file: {PluginLog.LogFilePath}");
-      WriteMessage($"Civil3D MCP Sacred-LN v1.3.0 - version mejorada por Ing. Leonard Natividad. Puerto {PluginRuntime.Port}.");
+      WriteMessage($"Civil3D MCP Sacred-LN v1.4.0 - version mejorada por Ing. Leonard Natividad. Puerto {PluginRuntime.Port}.");
     }
     catch (System.Exception ex)
     {
@@ -55,7 +55,7 @@ public sealed class PluginEntry : IExtensionApplication
   public void StatusCommand()
   {
     var status = PluginRuntime.GetStatus();
-    WriteMessage($"Civil3D MCP Sacred-LN v1.3.0 (Ing. Leonard Natividad) - puerto {PluginRuntime.Port} - listener running: {status.IsRunning}; pending: {status.QueueDepth}; active: {status.OperationInProgress}; current: {status.CurrentOperation ?? "<none>"}");
+    WriteMessage($"Civil3D MCP Sacred-LN v1.4.0 (Ing. Leonard Natividad) - puerto {PluginRuntime.Port} - listener running: {status.IsRunning}; pending: {status.QueueDepth}; active: {status.OperationInProgress}; current: {status.CurrentOperation ?? "<none>"}");
   }
 
   private static void WriteMessage(string message)

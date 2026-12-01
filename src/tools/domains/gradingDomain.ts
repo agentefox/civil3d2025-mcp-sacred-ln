@@ -57,8 +57,14 @@ const canonicalGradingInputShape = {
     "feature_line_insert_pi",
     "feature_line_insert_midpoints",
     "feature_line_set_elevations",
+    "feature_line_segments",
+    "feature_line_label_segments",
   ]),
   name: z.string().optional(),
+  mode: z.enum(["straight_sides", "segments", "all"]).optional().describe("feature_line_label_segments: straight_sides = una etiqueta al centro de cada lado recto"),
+  segments: z.array(z.number().int()).optional().describe("Indices de segmento (feature_line_label_segments con mode=segments)"),
+  lineStyle: z.string().optional().describe("Estilo de etiqueta de linea, p. ej. 'Grade over Distance'"),
+  curveStyle: z.string().optional().describe("Estilo de etiqueta de curva"),
   elevations: z.array(z.number()).optional().describe("Cotas para los PI nuevos (uno por segmento en feature_line_insert_midpoints)"),
   updates: z.array(z.object({ index: z.number().int().optional(), x: z.number().optional(), y: z.number().optional(), elevation: z.number() })).optional().describe("Cambios de cota por indice o por x,y (feature_line_set_elevations)"),
   siteName: z.string().optional().describe("Emplazamiento (Site) destino"),
@@ -187,6 +193,23 @@ const FeatureLineSetElevationsArgsSchema = z.object({
     y: z.number().optional(),
     elevation: z.number(),
   })).min(1),
+});
+
+const FeatureLineSegmentsArgsSchema = z.object({
+  action: z.literal("feature_line_segments"),
+  name: z.string().optional(),
+  handle: z.string().optional(),
+});
+
+const FeatureLineLabelSegmentsArgsSchema = z.object({
+  action: z.literal("feature_line_label_segments"),
+  name: z.string().optional(),
+  handle: z.string().optional(),
+  mode: z.enum(["straight_sides", "segments", "all"]).optional(),
+  segments: z.array(z.number().int()).optional(),
+  lineStyle: z.string().optional(),
+  curveStyle: z.string().optional(),
+  layer: z.string().optional(),
 });
 
 const SiteListArgsSchema = z.object({
@@ -467,6 +490,38 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
         }),
       ),
     },
+    feature_line_segments: {
+      action: "feature_line_segments",
+      inputSchema: FeatureLineSegmentsArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["query", "inspect"],
+      requiresActiveDrawing: true,
+      safeForRetry: true,
+      pluginMethods: ["featureLineSegments"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("featureLineSegments", { name: args.name, handle: args.handle }),
+      ),
+    },
+    feature_line_label_segments: {
+      action: "feature_line_label_segments",
+      inputSchema: FeatureLineLabelSegmentsArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["featureLineLabelSegments"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("featureLineLabelSegments", {
+          name: args.name,
+          handle: args.handle,
+          mode: args.mode ?? "straight_sides",
+          segments: args.segments ?? [],
+          lineStyle: args.lineStyle,
+          curveStyle: args.curveStyle,
+          layer: args.layer,
+        }),
+      ),
+    },
     site_list: {
       action: "site_list",
       inputSchema: SiteListArgsSchema,
@@ -522,7 +577,7 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_grading",
       displayName: "Civil 3D Grading",
-      description: "Lists, inspects, creates, deletes, and analyzes Civil 3D sites (emplazamientos), grading groups, gradings, and feature lines through a single domain tool. site_create sets name, display mode and parcel counters; feature_line_from_object converts a polyline/line/arc (by handle) into a feature line in a site. feature_line_insert_pi adds PIs at points, feature_line_insert_midpoints adds one PI at the middle of every segment (optional elevations), feature_line_set_elevations changes vertex elevations by index or x,y.",
+      description: "Lists, inspects, creates, deletes, and analyzes Civil 3D sites (emplazamientos), grading groups, gradings, and feature lines through a single domain tool. site_create sets name, display mode and parcel counters; feature_line_from_object converts a polyline/line/arc (by handle) into a feature line in a site. feature_line_insert_pi adds PIs at points, feature_line_insert_midpoints adds one PI at the middle of every segment (optional elevations), feature_line_set_elevations changes vertex elevations by index or x,y. feature_line_segments lists every segment (line/arc, length, grade) and the straight sides; feature_line_label_segments adds segment labels (mode straight_sides puts one at the middle of each straight side; lineStyle e.g. Grade over Distance).",
       inputShape: canonicalGradingInputShape,
       supportedActions: [
         "group_list",
