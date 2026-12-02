@@ -402,4 +402,120 @@ public static class TareaLnCommands
     var s = (int)(totalSec - d * 3600 - m * 60);
     return $"{d}° {m:00}' {s:00}\"";
   }
+
+  // ------------------------------------------------------------------ parcelsFromObjects
+  // Equivale a Home > Parcel > Create Parcel from Objects (CREATEPARCELFROMOBJECTS).
+  // { siteName? = "Site 1" (se crea si no existe), handles? (por defecto todas las LINE/ARC/
+  //   polilineas del espacio modelo, filtrables por layer), layer?, eraseExisting? = false,
+  //   style?, areaLabelStyle? }
+  private static readonly HashSet<string> ParcelSourceDxf = new(StringComparer.OrdinalIgnoreCase)
+    { "LINE", "ARC", "LWPOLYLINE", "POLYLINE" };
+
+  public static Task<object?> ParcelsFromObjectsAsync(JsonObject? parameters)
+  {
+    var siteName = PluginRuntime.GetOptionalString(parameters, "siteName");
+    if (string.IsNullOrWhiteSpace(siteName)) siteName = "Site 1";
+    var layer = PluginRuntime.GetOptionalString(parameters, "layer");
+    var erase = PluginRuntime.GetOptionalBool(parameters, "eraseExisting") ?? false;
+    var style = PluginRuntime.GetOptionalString(parameters, "style");
+    var areaLabelStyle = PluginRuntime.GetOptionalString(parameters, "areaLabelStyle");
+    var handles = new List<string>();
+    if (PluginRuntime.GetParameter(parameters, "handles") is JsonArray arr)
+    {
+      foreach (var n in arr)
+      {
+        var h = n?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(h)) handles.Add(h.Trim());
+      }
+    }
+
+    return CivilExecution.WriteAsync<object?>((doc, civilDoc, database, tr) =>
+    {
+      var warnings = new List<string>();
+      ObjectId siteId = ObjectId.Null;
+      foreach (ObjectId sid in civilDoc.GetSiteIds())
+      {
+        var s = (Site)tr.GetObject(sid, OpenMode.ForRead);
+        if (string.Equals(s.Name, siteName, StringComparison.OrdinalIgnoreCase)) { siteId = sid; siteName = s.Name; break; }
+      }
+      var siteCreated = false;
+      if (siteId.IsNull)
+      {
+        siteId = Site.Create(civilDoc, siteName);
+        siteCreated = true;
+      }
+      var site = (Site)tr.GetObject(siteId, OpenMode.ForRead);
+      var before = new HashSet<ObjectId>(site.GetParcelIds().Cast<ObjectId>());
+
+      if (handles.Count == 0)
+      {
+        var ms = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(database), OpenMode.ForRead);
+        foreach (ObjectId id in ms)
+        {
+          if (!ParcelSourceDxf.Contains(id.ObjectClass.DxfName)) continue;
+          var e = (AcEntity)tr.GetObject(id, OpenMode.ForRead);
+          if (!string.IsNullOrWhiteSpace(layer) && !string.Equals(e.Layer, layer, StringComparison.OrdinalIgnoreCase)) continue;
+          handles.Add(e.Handle.ToString());
+        }
+      }
+      if (handles.Count == 0)
+      {
+        throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT",
+          "No hay lineas, arcos ni polilineas para convertir" + (string.IsNullOrWhiteSpace(layer) ? "." : $" en la capa '{layer}'."));
+      }
+
+      var errors = CivilCom.AddParcelSegments(siteName, handles, erase);
+
+      site = (Site)tr.GetObject(siteId, OpenMode.ForRead);
+      ObjectId styleId = ObjectId.Null, labelId = ObjectId.Null;
+      if (!string.IsNullOrWhiteSpace(style))
+      {
+        try { styleId = LookupUtils.GetParcelStyleId(civilDoc, tr, style); } catch (Exception ex) { warnings.Add(ex.Message); }
+      }
+      if (!string.IsNullOrWhiteSpace(areaLabelStyle))
+      {
+        try { labelId = LookupUtils.GetParcelAreaLabelStyleId(civilDoc, tr, areaLabelStyle); } catch (Exception ex) { warnings.Add(ex.Message); }
+      }
+
+      var parcels = new List<Dictionary<string, object?>>();
+      double total = 0;
+      foreach (ObjectId pid in site.GetParcelIds())
+      {
+        if (before.Contains(pid)) continue;
+        var p = (Parcel)tr.GetObject(pid, OpenMode.ForRead);
+        if (!styleId.IsNull || !labelId.IsNull)
+        {
+          p.UpgradeOpen();
+          if (!styleId.IsNull) p.StyleId = styleId;
+          if (!labelId.IsNull) p.AreaSelectionLabelStyleId = labelId;
+        }
+        double? perimeter = null;
+        try { using var c = p.BaseCurve; perimeter = Math.Round(c.GetDistanceAtParameter(c.EndParam), 3); } catch { }
+        total += p.Area;
+        parcels.Add(new Dictionary<string, object?>
+        {
+          ["name"] = p.Name,
+          ["number"] = p.Number,
+          ["handle"] = p.Handle.ToString(),
+          ["area"] = Math.Round(p.Area, 3),
+          ["perimeter"] = perimeter,
+          ["style"] = p.StyleId.IsNull ? null : ((Autodesk.Civil.DatabaseServices.Styles.StyleBase)tr.GetObject(p.StyleId, OpenMode.ForRead)).Name,
+        });
+      }
+      parcels = parcels.OrderBy(d => (int)d["number"]!).ToList();
+
+      return new Dictionary<string, object?>
+      {
+        ["siteName"] = siteName,
+        ["siteCreated"] = siteCreated,
+        ["sourceCount"] = handles.Count,
+        ["eraseExisting"] = erase,
+        ["parcelCount"] = parcels.Count,
+        ["totalArea"] = Math.Round(total, 3),
+        ["parcels"] = parcels,
+        ["errors"] = errors,
+        ["warnings"] = warnings,
+      };
+    });
+  }
 }

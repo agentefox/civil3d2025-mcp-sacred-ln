@@ -172,6 +172,9 @@ public static class CommandDispatcher
       "setFeatureLineElevations" => FeatureLineEditCommands.SetElevationsAsync(parameters),
       "sendCommand" => FeatureLineEditCommands.SendCommandAsync(parameters),
       "parcelInverse" => TareaLnCommands.ParcelInverseAsync(parameters),
+      "parcelsFromObjects" => TareaLnCommands.ParcelsFromObjectsAsync(parameters),
+      "taskPrepare" => TaskFileCommands.TaskPrepareAsync(parameters),
+      "taskPack" => TaskFileCommands.TaskPackAsync(parameters),
       "featureLineSegments" => TareaLnCommands.FeatureLineSegmentsAsync(parameters),
       "featureLineLabelSegments" => TareaLnCommands.FeatureLineLabelSegmentsAsync(parameters),
       // Project / data shortcuts

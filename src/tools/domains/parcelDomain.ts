@@ -52,7 +52,11 @@ const canonicalParcelInputShape = {
     "lot_line_adjust",
     "report",
     "inverse",
+    "from_objects",
   ]),
+  handles: z.array(z.string()).optional().describe("from_objects: handles de lineas/arcos/polilineas (por defecto todas las del modelo)"),
+  layer: z.string().optional().describe("from_objects: tomar solo los objetos de esta capa"),
+  eraseExisting: z.boolean().optional().describe("from_objects: borrar los objetos originales (Erase existing entities); por defecto false"),
   handle: z.string().optional().describe("Handle de la parcela (inverse)"),
   counterclockwise: z.boolean().optional().describe("inverse: recorrer en sentido antihorario"),
   startIndex: z.number().int().optional().describe("inverse: vertice de inicio (0 = punto de inicio por defecto)"),
@@ -140,9 +144,38 @@ const ParcelInverseArgsSchema = z.object({
   segments: z.number().int().optional(),
 });
 
+const ParcelFromObjectsArgsSchema = z.object({
+  action: z.literal("from_objects"),
+  siteName: z.string().optional(),
+  handles: z.array(z.string()).optional(),
+  layer: z.string().optional(),
+  eraseExisting: z.boolean().optional(),
+  style: z.string().optional(),
+  areaLabelStyle: z.string().optional(),
+});
+
 export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
   domain: "parcel",
   actions: {
+    from_objects: {
+      action: "from_objects",
+      inputSchema: ParcelFromObjectsArgsSchema,
+      responseSchema: GenericParcelResponseSchema,
+      capabilities: ["create"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["parcelsFromObjects"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("parcelsFromObjects", {
+          siteName: args.siteName ?? null,
+          handles: args.handles ?? null,
+          layer: args.layer ?? null,
+          eraseExisting: args.eraseExisting ?? false,
+          style: args.style ?? null,
+          areaLabelStyle: args.areaLabelStyle ?? null,
+        }),
+      ),
+    },
     inverse: {
       action: "inverse",
       inputSchema: ParcelInverseArgsSchema,
@@ -281,9 +314,9 @@ export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_parcel",
       displayName: "Civil 3D Parcel",
-      description: "Reads, creates, edits, adjusts, and reports Civil 3D parcel and site data through a single domain tool. inverse returns the Parcel Properties > Analysis inverse table (course, north, east, length per segment, clockwise from the point of beginning).",
+      description: "Reads, creates, edits, adjusts, and reports Civil 3D parcel and site data through a single domain tool. inverse returns the Parcel Properties > Analysis inverse table (course, north, east, length per segment, clockwise from the point of beginning). from_objects = Create Parcel from Objects: converts lines/arcs/polylines (all in model space, a layer, or given handles) into parcel segments of a site (created if missing) and returns every new parcel with area and perimeter.",
       inputShape: canonicalParcelInputShape,
-      supportedActions: ["list_sites", "list", "get", "create", "edit", "lot_line_adjust", "report", "inverse"],
+      supportedActions: ["list_sites", "list", "get", "create", "edit", "lot_line_adjust", "report", "inverse", "from_objects"],
       resolveAction: (rawArgs) => ({
         action: String(rawArgs.action ?? ""),
         args: rawArgs,

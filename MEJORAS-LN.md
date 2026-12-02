@@ -42,3 +42,17 @@ Variables de entorno del servidor:
   y de curva; `mode=straight_sides` pone una etiqueta al centro de cada lado recto.
 - `_leonard/informe/informe.cjs`: genera el Word de la tarea desde un JSON (formato acordado).
 - `_leonard/actualizar.bat`: git pull + compilar + firmar + instalar.
+
+## v1.5.0 (02/12/2026) - tareas S7 y S8
+- `civil3d_parcel` accion `from_objects` (= Create Parcel from Objects): convierte lineas, arcos y
+  polilineas en segmentos de parcela de un emplazamiento (lo crea si no existe) y devuelve cada
+  parcela nueva con area y perimetro. Por defecto toma todo el espacio modelo; filtra por `layer` o
+  `handles`; `eraseExisting`, `style`, `areaLabelStyle`. Usa COM `ParcelSegments.AddFromEntity`
+  (`CivilCom.cs`), porque la API .NET de 2025 no crea parcelas desde objetos.
+- `civil3d_parcel create` con `sourceHandle` o `points` ya crea la parcela (respaldo COM).
+- Perimetro de parcelas (`list`, `get`, `report`): se mide con `Parcel.BaseCurve` (antes null).
+- `site_create` / `site_list`: modo de visualizacion y contadores de parcela por COM
+  (`AeccSite.DisplayMode` 1 = UseElevation, 2 = FlattenToElevation; `NextAutoCounterParcel`,
+  `NextManualCounterParcel`). La cota del emplazamiento no esta expuesta ni por COM.
+- `civil3d_drawing` acciones `task_prepare` (copia el DWG del docente a la carpeta de entrega con
+  el nombre pedido y lo abre) y `task_pack` (zip de la carpeta de entrega + SHA-256 para Gmail).

@@ -54,10 +54,14 @@ public static class SiteCommands
       {
         warnings.Add("Description not set.");
       }
+      // Civil 3D 2025: Site (.NET) no expone modo ni contadores; se usan por COM (AeccSite).
+      var comSite = CivilCom.Site(name);
       if (!string.IsNullOrWhiteSpace(displayMode))
       {
         var candidates = new[] { displayMode, displayMode + "s", displayMode.Replace("Elevation", "Elevations") };
-        if (!TrySetAny(site, DisplayModeProps, candidates))
+        var comMode = CivilCom.DisplayModeValue(displayMode);
+        if (!TrySetAny(site, DisplayModeProps, candidates)
+            && !(comMode.HasValue && CivilCom.Set(comSite, "DisplayMode", comMode.Value)))
         {
           warnings.Add($"Display mode '{displayMode}' could not be applied.");
         }
@@ -66,11 +70,13 @@ public static class SiteCommands
       {
         warnings.Add("Site elevation not set.");
       }
-      if (autoCounter.HasValue && !TrySetAny(site, AutoCounterProps, new object[] { autoCounter.Value }))
+      if (autoCounter.HasValue && !TrySetAny(site, AutoCounterProps, new object[] { autoCounter.Value })
+          && !CivilCom.Set(comSite, "NextAutoCounterParcel", autoCounter.Value))
       {
         warnings.Add("Next automatic parcel counter not set.");
       }
-      if (manualCounter.HasValue && !TrySetAny(site, ManualCounterProps, new object[] { manualCounter.Value }))
+      if (manualCounter.HasValue && !TrySetAny(site, ManualCounterProps, new object[] { manualCounter.Value })
+          && !CivilCom.Set(comSite, "NextManualCounterParcel", manualCounter.Value))
       {
         warnings.Add("Next manual parcel counter not set.");
       }
@@ -219,15 +225,17 @@ public static class SiteCommands
       featureLineCount = CivilObjectUtils.ToObjectIds(ids).Count();
     }
 
+    var siteName = CivilObjectUtils.GetName(site);
+    var comSite = string.IsNullOrWhiteSpace(siteName) ? null : CivilCom.Site(siteName);
     return new Dictionary<string, object?>
     {
-      ["name"] = CivilObjectUtils.GetName(site),
+      ["name"] = siteName,
       ["handle"] = CivilObjectUtils.GetHandle(site),
       ["description"] = CivilObjectUtils.GetStringProperty(site, "Description"),
-      ["displayMode"] = ReadAny(site, DisplayModeProps)?.ToString(),
+      ["displayMode"] = ReadAny(site, DisplayModeProps)?.ToString() ?? CivilCom.DisplayModeName(CivilCom.Get(comSite, "DisplayMode")),
       ["siteElevation"] = ReadAny(site, ElevationProps),
-      ["nextAutoCounterParcel"] = ReadAny(site, AutoCounterProps),
-      ["nextManualCounterParcel"] = ReadAny(site, ManualCounterProps),
+      ["nextAutoCounterParcel"] = ReadAny(site, AutoCounterProps) ?? CivilCom.Get(comSite, "NextAutoCounterParcel"),
+      ["nextManualCounterParcel"] = ReadAny(site, ManualCounterProps) ?? CivilCom.Get(comSite, "NextManualCounterParcel"),
       ["featureLineCount"] = featureLineCount,
     };
   }

@@ -361,6 +361,16 @@ public static class ParcelEditingCommands
 
     if (result is ObjectId id && !id.IsNull) return id;
 
+    // Civil 3D 2025: la API .NET no crea parcelas desde objetos; se usa COM
+    // (ParcelSegments.AddFromEntity) y se devuelve la parcela nueva.
+    var before = new HashSet<ObjectId>(site.GetParcelIds().Cast<ObjectId>());
+    var entity = transaction.GetObject(entityId, OpenMode.ForRead);
+    var errors = CivilCom.AddParcelSegments(site.Name, new[] { entity.Handle.ToString() }, false);
+    if (errors.Count > 0)
+      throw new JsonRpcDispatchException("CIVIL3D.API_ERROR", "AddFromEntity: " + string.Join(" | ", errors));
+    foreach (ObjectId pid in site.GetParcelIds())
+      if (!before.Contains(pid)) return pid;
+
     // Try static Parcel.Create
     var parcelType = FindType("Autodesk.Civil.DatabaseServices.Parcel");
     if (parcelType != null)
@@ -481,6 +491,14 @@ public static class ParcelEditingCommands
     var perimeter = CivilObjectUtils.GetDoubleProperty(parcel, "Perimeter");
     if (perimeter.HasValue)
       return perimeter.Value;
+
+    // Civil 3D 2025: Parcel no tiene Perimeter; se mide la curva base (incluye arcos).
+    try
+    {
+      using var curve = parcel.BaseCurve;
+      if (curve != null) return curve.GetDistanceAtParameter(curve.EndParam);
+    }
+    catch { }
 
     var boundary = CivilObjectUtils.InvokeMethod(parcel, "GetBoundary")
       ?? CivilObjectUtils.InvokeMethod(parcel, "GetVertices");
