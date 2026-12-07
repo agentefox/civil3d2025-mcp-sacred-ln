@@ -20,10 +20,17 @@ function dims(buf) {
   }
   throw new Error('Imagen no reconocida');
 }
-const P = t => new Paragraph({ alignment: AlignmentType.JUSTIFIED, spacing: { after: 160, line: 276 }, children: [new TextRun({ text: t, font: F, size: 22 })] });
+const P = (t, keep) => new Paragraph({ alignment: AlignmentType.JUSTIFIED, keepNext: !!keep, spacing: { after: 160, line: 276 }, children: [new TextRun({ text: t, font: F, size: 22 })] });
 const H = t => new Paragraph({ spacing: { before: 280, after: 140 }, keepNext: true, children: [new TextRun({ text: t, font: F, size: 24, bold: true })] });
-function fig(file, cap) {
-  const buf = fs.readFileSync(path.join(spec.imgDir, file)); const d = dims(buf);
+function fig(file, cap, crop) {
+  let buf = fs.readFileSync(path.join(spec.imgDir, file));
+  if (crop) {
+    // recorte con Python/PIL (crop = [x0, y0, x1, y1] en pixeles)
+    const out = path.join(require('os').tmpdir(), 'crop_' + path.basename(file, path.extname(file)) + '.jpg');
+    require('child_process').execFileSync('python3', ['-c', 'import sys;from PIL import Image;Image.open(sys.argv[1]).convert("RGB").crop(tuple(map(int,sys.argv[2:6]))).save(sys.argv[6],quality=92)', path.join(spec.imgDir, file), ...crop.map(String), out]);
+    buf = fs.readFileSync(out);
+  }
+  const d = dims(buf);
   const s = Math.min(600 / d.w, 430 / d.h, 1);
   return [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 120, after: 60 }, children: [new ImageRun({ type: d.t, data: buf, transformation: { width: Math.round(d.w * s), height: Math.round(d.h * s) } })] }),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: cap, font: F, size: 16, italics: true })] })];
@@ -40,11 +47,12 @@ const c = [
   H('Datos generales'),
   tbl([['Campo', 'Detalle'], ['Institución', 'Instituto Científico del Pacífico (ICIP)'], ['Curso', spec.curso || 'Experto en Autodesk Civil 3D 2023'], ['Nivel', spec.nivel || 'Avanzado'], ['Sesión', String(spec.sesion)], ['Alumno', spec.alumno || 'Leonard Joel Natividad Obregón']], [2500, 6526]),
 ];
-for (const b of spec.blocks) {
+spec.blocks.forEach((b, i) => {
+  const next = spec.blocks[i + 1] || {};
   if (b.h) c.push(H(b.h));
-  else if (b.p) c.push(P(b.p));
-  else if (b.fig) c.push(...fig(b.fig, b.cap || ''));
+  else if (b.p) c.push(P(b.p, !!(next.fig || next.table)));
+  else if (b.fig) c.push(...fig(b.fig, b.cap || '', b.crop));
   else if (b.table) { c.push(tbl(b.table, b.widths)); c.push(P('')); }
-}
+});
 const doc = new Document({ styles: { default: { document: { run: { font: F, size: 22 } } } }, sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 } } }, children: c }] });
 Packer.toBuffer(doc).then(b => { fs.writeFileSync(spec.out, b); console.log('OK', spec.out); });

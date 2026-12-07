@@ -56,3 +56,24 @@ Variables de entorno del servidor:
   `NextManualCounterParcel`). La cota del emplazamiento no esta expuesta ni por COM.
 - `civil3d_drawing` acciones `task_prepare` (copia el DWG del docente a la carpeta de entrega con
   el nombre pedido y lo abre) y `task_pack` (zip de la carpeta de entrega + SHA-256 para Gmail).
+
+## v1.6.0 (07/12/2026) - Evaluacion Parcial (LC-12 y parcelas)
+- Cola: vigilancia de tiempo en `CivilExecution` (105 s, variable `C3D_SACRED_TIMEOUT_S`). Una operacion
+  que no responde devuelve `CIVIL3D.TIMEOUT` y libera la cola (antes `taskPrepare` quedo colgado 29 min
+  y bloqueo `command`, `from_objects` y `list`).
+- Sin dibujos abiertos: las acciones de dibujo fallan al instante con `CIVIL3D.NO_DRAWING`; abrir y cerrar
+  documentos se hace en el contexto de aplicacion (evento Idle).
+- `civil3d_drawing`: `task_prepare` abre por Idle (el dibujo ya no queda sin pestana); acciones nuevas
+  `open`, `close` y `task_cleanup` (borra .bak/.dwl u otros archivos de la carpeta de entrega);
+  `task_pack` limpia antes por defecto (`clean`).
+- `civil3d_grading feature_line_label_segments`: si solo se pide `lineStyle` ya no cae en el estilo por
+  defecto ("Bearing Only"); verifica y corrige el estilo de cada etiqueta y devuelve `appliedLineStyle`.
+- `civil3d_grading feature_line_offset_pis`: mueve PI en perpendicular a la cuerda de sus vecinos
+  (hacia afuera por defecto; por defecto los PI impares = los insertados en puntos medios).
+- `civil3d_parcel linework_check`: huecos, sobresalidos, vertices duplicados y cruces de las lineas de
+  una capa antes de crear parcelas; `fix=true` recorta, prolonga y limpia. `ready=true` = todo cerrado.
+- `civil3d_parcel from_objects`: `lineLabelStyle`/`curveLabelStyle` agregan las etiquetas de segmento
+  (como "Automatically add segment labels") y `renumber` numera desde 1.
+- `civil3d_parcel renumber` (horario/antihorario/norte-sur, desde la parcela mas al norte o `start`;
+  fija el contador del emplazamiento por COM), `segment_labels` y `labels_declutter` (escala de
+  anotacion y desplazamiento de etiquetas superpuestas con linea guia).

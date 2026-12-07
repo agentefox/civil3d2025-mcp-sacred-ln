@@ -53,7 +53,26 @@ const canonicalParcelInputShape = {
     "report",
     "inverse",
     "from_objects",
+    "linework_check",
+    "renumber",
+    "segment_labels",
+    "labels_declutter",
   ]),
+  lineLabelStyle: z.string().optional().describe("from_objects: estilo de etiqueta de segmentos rectos (p. ej. Bearing over Distance); activa las etiquetas automaticas"),
+  curveLabelStyle: z.string().optional().describe("from_objects: estilo de etiqueta de curvas (p. ej. Delta over Length and Radius)"),
+  labelSegments: z.boolean().optional().describe("from_objects: etiquetar cada tramo (por defecto si se indica lineLabelStyle o curveLabelStyle)"),
+  renumber: z.enum(["clockwise", "counterclockwise", "north_south"]).optional().describe("from_objects: renumerar desde 1 al terminar"),
+  fix: z.boolean().optional().describe("linework_check: recortar sobresalidos, prolongar huecos y quitar vertices duplicados"),
+  order: z.enum(["clockwise", "counterclockwise", "north_south"]).optional().describe("renumber: sentido (por defecto horario desde la parcela mas al norte)"),
+  start: z.string().optional().describe("renumber: nombre o numero de la parcela que sera la primera"),
+  startNumber: z.number().int().optional().describe("renumber: numero inicial (por defecto 1)"),
+  lineStyle: z.string().optional().describe("segment_labels: estilo de linea"),
+  curveStyle: z.string().optional().describe("segment_labels: estilo de curva"),
+  replace: z.boolean().optional().describe("segment_labels: borrar antes las etiquetas existentes de esos segmentos"),
+  annotationScale: z.string().optional().describe("labels_declutter: escala de anotacion, p. ej. 1:500"),
+  step: z.number().optional().describe("labels_declutter: paso del desplazamiento (m, por defecto 6)"),
+  maxOffset: z.number().optional().describe("labels_declutter: desplazamiento maximo (m, por defecto 60)"),
+  types: z.array(z.enum(["parcel_segment", "general_segment"])).optional().describe("labels_declutter: tipos de etiqueta"),
   handles: z.array(z.string()).optional().describe("from_objects: handles de lineas/arcos/polilineas (por defecto todas las del modelo)"),
   layer: z.string().optional().describe("from_objects: tomar solo los objetos de esta capa"),
   eraseExisting: z.boolean().optional().describe("from_objects: borrar los objetos originales (Erase existing entities); por defecto false"),
@@ -152,7 +171,16 @@ const ParcelFromObjectsArgsSchema = z.object({
   eraseExisting: z.boolean().optional(),
   style: z.string().optional(),
   areaLabelStyle: z.string().optional(),
+  lineLabelStyle: z.string().optional(),
+  curveLabelStyle: z.string().optional(),
+  labelSegments: z.boolean().optional(),
+  renumber: z.enum(["clockwise", "counterclockwise", "north_south"]).optional(),
 });
+
+const ParcelLineworkCheckArgsSchema = z.object({ action: z.literal("linework_check"), layer: z.string().min(1), fix: z.boolean().optional(), tolerance: z.number().optional() });
+const ParcelRenumberArgsSchema = z.object({ action: z.literal("renumber"), siteName: z.string().optional(), order: z.enum(["clockwise", "counterclockwise", "north_south"]).optional(), start: z.string().optional(), startNumber: z.number().int().optional() });
+const ParcelSegmentLabelsArgsSchema = z.object({ action: z.literal("segment_labels"), handles: z.array(z.string()).optional(), lineStyle: z.string().optional(), curveStyle: z.string().optional(), replace: z.boolean().optional() });
+const ParcelLabelsDeclutterArgsSchema = z.object({ action: z.literal("labels_declutter"), annotationScale: z.string().optional(), step: z.number().optional(), maxOffset: z.number().optional(), types: z.array(z.enum(["parcel_segment", "general_segment"])).optional() });
 
 export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
   domain: "parcel",
@@ -173,7 +201,59 @@ export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
           eraseExisting: args.eraseExisting ?? false,
           style: args.style ?? null,
           areaLabelStyle: args.areaLabelStyle ?? null,
+          lineLabelStyle: args.lineLabelStyle ?? null,
+          curveLabelStyle: args.curveLabelStyle ?? null,
+          labelSegments: args.labelSegments ?? null,
+          renumber: args.renumber ?? null,
         }),
+      ),
+    },
+    linework_check: {
+      action: "linework_check",
+      inputSchema: ParcelLineworkCheckArgsSchema,
+      responseSchema: GenericParcelResponseSchema,
+      capabilities: ["query", "edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["lineworkCheck"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("lineworkCheck", { layer: args.layer, fix: args.fix ?? false, tolerance: args.tolerance ?? null }),
+      ),
+    },
+    renumber: {
+      action: "renumber",
+      inputSchema: ParcelRenumberArgsSchema,
+      responseSchema: GenericParcelResponseSchema,
+      capabilities: ["edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: true,
+      pluginMethods: ["parcelRenumber"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("parcelRenumber", { siteName: args.siteName ?? null, order: args.order ?? "clockwise", start: args.start ?? null, startNumber: args.startNumber ?? 1 }),
+      ),
+    },
+    segment_labels: {
+      action: "segment_labels",
+      inputSchema: ParcelSegmentLabelsArgsSchema,
+      responseSchema: GenericParcelResponseSchema,
+      capabilities: ["create", "edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["parcelSegmentLabels"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("parcelSegmentLabels", { handles: args.handles ?? [], lineStyle: args.lineStyle ?? null, curveStyle: args.curveStyle ?? null, replace: args.replace ?? false }),
+      ),
+    },
+    labels_declutter: {
+      action: "labels_declutter",
+      inputSchema: ParcelLabelsDeclutterArgsSchema,
+      responseSchema: GenericParcelResponseSchema,
+      capabilities: ["edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: true,
+      pluginMethods: ["labelsDeclutter"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("labelsDeclutter", { annotationScale: args.annotationScale ?? null, step: args.step ?? null, maxOffset: args.maxOffset ?? null, types: args.types ?? [] }),
       ),
     },
     inverse: {
@@ -314,9 +394,9 @@ export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_parcel",
       displayName: "Civil 3D Parcel",
-      description: "Reads, creates, edits, adjusts, and reports Civil 3D parcel and site data through a single domain tool. inverse returns the Parcel Properties > Analysis inverse table (course, north, east, length per segment, clockwise from the point of beginning). from_objects = Create Parcel from Objects: converts lines/arcs/polylines (all in model space, a layer, or given handles) into parcel segments of a site (created if missing) and returns every new parcel with area and perimeter.",
+      description: "Reads, creates, edits, adjusts, and reports Civil 3D parcel and site data through a single domain tool. inverse returns the Parcel Properties > Analysis inverse table (course, north, east, length per segment, clockwise from the point of beginning). from_objects = Create Parcel from Objects: converts lines/arcs/polylines (all in model space, a layer, or given handles) into parcel segments of a site (created if missing) and returns every new parcel with area and perimeter (lineLabelStyle/curveLabelStyle add segment labels, renumber numbers them from 1). linework_check reports (fix=true repairs) gaps, overshoots and duplicate vertices of the lines of a layer before from_objects. renumber numbers parcels clockwise from the northernmost (or start) parcel. segment_labels labels every piece of parcel segments. labels_declutter moves overlapping labels outwards with a leader.",
       inputShape: canonicalParcelInputShape,
-      supportedActions: ["list_sites", "list", "get", "create", "edit", "lot_line_adjust", "report", "inverse", "from_objects"],
+      supportedActions: ["list_sites", "list", "get", "create", "edit", "lot_line_adjust", "report", "inverse", "from_objects", "linework_check", "renumber", "segment_labels", "labels_declutter"],
       resolveAction: (rawArgs) => ({
         action: String(rawArgs.action ?? ""),
         args: rawArgs,

@@ -59,8 +59,11 @@ const canonicalGradingInputShape = {
     "feature_line_set_elevations",
     "feature_line_segments",
     "feature_line_label_segments",
+    "feature_line_offset_pis",
   ]),
   name: z.string().optional(),
+  pis: z.array(z.number().int()).optional().describe("feature_line_offset_pis: indices de PI (por defecto los impares = los insertados en puntos medios)"),
+  offset: z.number().optional().describe("feature_line_offset_pis: desplazamiento perpendicular (m)"),
   mode: z.enum(["straight_sides", "segments", "all"]).optional().describe("feature_line_label_segments: straight_sides = una etiqueta al centro de cada lado recto"),
   segments: z.array(z.number().int()).optional().describe("Indices de segmento (feature_line_label_segments con mode=segments)"),
   lineStyle: z.string().optional().describe("Estilo de etiqueta de linea, p. ej. 'Grade over Distance'"),
@@ -82,7 +85,7 @@ const canonicalGradingInputShape = {
   handle: z.string().optional(),
   featureLineName: z.string().optional(),
   criteriaName: z.string().optional(),
-  side: z.enum(["left", "right", "both"]).optional(),
+  side: z.enum(["left", "right", "both", "outside", "inside"]).optional().describe("feature_line_offset_pis: outside (por defecto), inside, left o right"),
   targetLayer: z.string().optional(),
   points: z.array(Point3DSchema).optional(),
   layer: z.string().optional(),
@@ -210,6 +213,15 @@ const FeatureLineLabelSegmentsArgsSchema = z.object({
   lineStyle: z.string().optional(),
   curveStyle: z.string().optional(),
   layer: z.string().optional(),
+});
+
+const FeatureLineOffsetPIsArgsSchema = z.object({
+  action: z.literal("feature_line_offset_pis"),
+  name: z.string().optional(),
+  handle: z.string().optional(),
+  pis: z.array(z.number().int()).optional(),
+  offset: z.number(),
+  side: z.enum(["outside", "inside", "left", "right"]).optional(),
 });
 
 const SiteListArgsSchema = z.object({
@@ -522,6 +534,24 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
         }),
       ),
     },
+    feature_line_offset_pis: {
+      action: "feature_line_offset_pis",
+      inputSchema: FeatureLineOffsetPIsArgsSchema,
+      responseSchema: GenericGradingResponseSchema,
+      capabilities: ["edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["featureLineOffsetPIs"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("featureLineOffsetPIs", {
+          name: args.name,
+          handle: args.handle,
+          pis: args.pis ?? [],
+          offset: args.offset,
+          side: args.side ?? "outside",
+        }),
+      ),
+    },
     site_list: {
       action: "site_list",
       inputSchema: SiteListArgsSchema,
@@ -577,7 +607,7 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_grading",
       displayName: "Civil 3D Grading",
-      description: "Lists, inspects, creates, deletes, and analyzes Civil 3D sites (emplazamientos), grading groups, gradings, and feature lines through a single domain tool. site_create sets name, display mode and parcel counters; feature_line_from_object converts a polyline/line/arc (by handle) into a feature line in a site. feature_line_insert_pi adds PIs at points, feature_line_insert_midpoints adds one PI at the middle of every segment (optional elevations), feature_line_set_elevations changes vertex elevations by index or x,y. feature_line_segments lists every segment (line/arc, length, grade) and the straight sides; feature_line_label_segments adds segment labels (mode straight_sides puts one at the middle of each straight side; lineStyle e.g. Grade over Distance).",
+      description: "Lists, inspects, creates, deletes, and analyzes Civil 3D sites (emplazamientos), grading groups, gradings, and feature lines through a single domain tool. site_create sets name, display mode and parcel counters; feature_line_from_object converts a polyline/line/arc (by handle) into a feature line in a site. feature_line_insert_pi adds PIs at points, feature_line_insert_midpoints adds one PI at the middle of every segment (optional elevations), feature_line_set_elevations changes vertex elevations by index or x,y. feature_line_segments lists every segment (line/arc, length, grade) and the straight sides; feature_line_label_segments adds segment labels (mode straight_sides puts one at the middle of each straight side; lineStyle e.g. Grade over Distance). feature_line_offset_pis moves PIs perpendicular to their neighbours' chord by an offset (outside by default; default PIs = the odd ones inserted at midpoints).",
       inputShape: canonicalGradingInputShape,
       supportedActions: [
         "group_list",
@@ -603,6 +633,7 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
         "feature_line_set_elevations",
         "feature_line_segments",
         "feature_line_label_segments",
+        "feature_line_offset_pis",
       ],
       resolveAction: (rawArgs) => ({
         action: String(rawArgs.action ?? ""),

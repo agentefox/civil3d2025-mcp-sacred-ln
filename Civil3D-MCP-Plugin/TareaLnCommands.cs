@@ -168,6 +168,12 @@ public static class TareaLnCommands
       var root = civilDoc.Styles.LabelStyles;
       var lineId = FindStyle(root.GeneralLineLabelStyles, transaction, lineStyle);
       var curveId = FindStyle(root.GeneralCurveLabelStyles, transaction, curveStyle);
+      // v1.6.0: si solo se pide estilo de linea, usar el primer estilo de curva para no caer en el
+      // overload sin estilos (antes salia "Bearing Only" aunque se pidiera "Bearing over Distance").
+      if (!lineId.IsNull && curveId.IsNull) curveId = FirstStyle(root.GeneralCurveLabelStyles);
+      if (lineId.IsNull && !curveId.IsNull) lineId = FirstStyle(root.GeneralLineLabelStyles);
+      var styleWarnings = new List<string>();
+      string? appliedLine = null;
 
       // posicion = parametro del feature line (indice de segmento + fraccion)
       var targets = new List<(double Param, string Where)>();
@@ -207,6 +213,14 @@ public static class TareaLnCommands
         var label = (GeneralSegmentLabel)transaction.GetObject(id, OpenMode.ForWrite);
         label.Layer = string.IsNullOrWhiteSpace(layer) ? fl.Layer : layer;
         var seg = segs[(int)Math.Floor(param)];
+        var wantedStyle = seg.IsArc ? curveId : lineId;
+        if (!wantedStyle.IsNull && label.StyleId != wantedStyle)
+        {
+          try { label.StyleId = wantedStyle; }
+          catch (Exception ex) { styleWarnings.Add($"{label.Handle}: {ex.Message}"); }
+        }
+        if (!seg.IsArc && appliedLine == null)
+          appliedLine = ((Autodesk.Civil.DatabaseServices.Styles.LabelStyle)transaction.GetObject(label.StyleId, OpenMode.ForRead)).Name;
         made.Add(new Dictionary<string, object?>
         {
           ["at"] = where,
@@ -225,6 +239,8 @@ public static class TareaLnCommands
         ["lineStyle"] = lineId.IsNull ? "(por defecto)" : lineStyle,
         ["curveStyle"] = curveId.IsNull ? "(por defecto)" : curveStyle,
         ["labels"] = made,
+        ["appliedLineStyle"] = appliedLine,
+        ["warnings"] = styleWarnings,
       };
     });
   }
@@ -324,6 +340,12 @@ public static class TareaLnCommands
     return sides;
   }
 
+  private static ObjectId FirstStyle(Autodesk.Civil.DatabaseServices.Styles.LabelStyleCollection collection)
+  {
+    foreach (ObjectId id in collection) return id;
+    return ObjectId.Null;
+  }
+
   private static ObjectId FindStyle(Autodesk.Civil.DatabaseServices.Styles.LabelStyleCollection collection, Transaction tr, string? name)
   {
     if (string.IsNullOrWhiteSpace(name)) return ObjectId.Null;
@@ -419,6 +441,12 @@ public static class TareaLnCommands
     var erase = PluginRuntime.GetOptionalBool(parameters, "eraseExisting") ?? false;
     var style = PluginRuntime.GetOptionalString(parameters, "style");
     var areaLabelStyle = PluginRuntime.GetOptionalString(parameters, "areaLabelStyle");
+    // v1.6.0: etiquetas de segmento automaticas y numeracion, como el cuadro Create Parcels - From objects.
+    var lineLabelStyle = PluginRuntime.GetOptionalString(parameters, "lineLabelStyle");
+    var curveLabelStyle = PluginRuntime.GetOptionalString(parameters, "curveLabelStyle");
+    var labelSegments = PluginRuntime.GetOptionalBool(parameters, "labelSegments")
+      ?? (!string.IsNullOrWhiteSpace(lineLabelStyle) || !string.IsNullOrWhiteSpace(curveLabelStyle));
+    var renumber = PluginRuntime.GetOptionalString(parameters, "renumber");
     var handles = new List<string>();
     if (PluginRuntime.GetParameter(parameters, "handles") is JsonArray arr)
     {
@@ -464,7 +492,15 @@ public static class TareaLnCommands
           "No hay lineas, arcos ni polilineas para convertir" + (string.IsNullOrWhiteSpace(layer) ? "." : $" en la capa '{layer}'."));
       }
 
+      var segBefore = new HashSet<ObjectId>(EvalLnCommands.ModelSpaceIds(database, tr, "AECC_PARCEL_SEGMENT"));
       var errors = CivilCom.AddParcelSegments(siteName, handles, erase);
+      Dictionary<string, object?>? segLabels = null;
+      if (labelSegments)
+      {
+        var newSegs = EvalLnCommands.ModelSpaceIds(database, tr, "AECC_PARCEL_SEGMENT").Where(id => !segBefore.Contains(id)).ToList();
+        try { segLabels = EvalLnCommands.AddSegmentLabels(civilDoc, database, tr, newSegs, lineLabelStyle, curveLabelStyle, false); }
+        catch (Exception ex) { warnings.Add("Etiquetas de segmento: " + ex.Message); }
+      }
 
       site = (Site)tr.GetObject(siteId, OpenMode.ForRead);
       ObjectId styleId = ObjectId.Null, labelId = ObjectId.Null;
@@ -503,6 +539,12 @@ public static class TareaLnCommands
         });
       }
       parcels = parcels.OrderBy(d => (int)d["number"]!).ToList();
+      Dictionary<string, object?>? renumbered = null;
+      if (!string.IsNullOrWhiteSpace(renumber))
+      {
+        try { renumbered = EvalLnCommands.Renumber(civilDoc, tr, siteName, renumber, null, 1); }
+        catch (Exception ex) { warnings.Add("Renumerar: " + ex.Message); }
+      }
 
       return new Dictionary<string, object?>
       {
@@ -513,6 +555,8 @@ public static class TareaLnCommands
         ["parcelCount"] = parcels.Count,
         ["totalArea"] = Math.Round(total, 3),
         ["parcels"] = parcels,
+        ["segmentLabels"] = segLabels,
+        ["renumbered"] = renumbered,
         ["errors"] = errors,
         ["warnings"] = warnings,
       };
