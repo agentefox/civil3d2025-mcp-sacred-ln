@@ -183,6 +183,10 @@ public static class CommandDispatcher
       "parcelSegmentLabels" => EvalLnCommands.ParcelSegmentLabelsAsync(parameters),
       "labelsDeclutter" => EvalLnCommands.LabelsDeclutterAsync(parameters),
       "taskCleanup" => TaskFileCommands.TaskCleanupAsync(parameters),
+      "taskSummary" => TareaLnPlusCommands.TaskSummaryAsync(parameters),
+      "taskFonts" => TareaLnPlusCommands.TaskFontsAsync(parameters),
+      "corridorCreate" => TareaLnPlusCommands.CorridorCreateAsync(parameters),
+      "pipeSetPartData" => TareaLnPlusCommands.PipeSetPartDataAsync(parameters),
       "drawingOpen" => TaskFileCommands.DrawingOpenAsync(parameters),
       "drawingClose" => TaskFileCommands.DrawingCloseAsync(parameters),
       // Project / data shortcuts

@@ -12,7 +12,7 @@ namespace Civil3DMcpPlugin;
 /// </summary>
 public static class TaskFileCommands
 {
-  private static readonly string[] SkipExtensions = { ".bak", ".dwl", ".dwl2", ".sv$", ".tmp", ".zip" };
+  private static readonly string[] SkipExtensions = { ".bak", ".dwl", ".dwl2", ".sv$", ".tmp", ".zip", ".rar" };
 
   // taskPrepare { source, deliveryFolder, fileName, overwrite? = false, open? = true }
   // Crea la carpeta de entrega, copia el DWG con el nombre pedido (sin tocar el original) y lo abre.
@@ -160,47 +160,67 @@ public static class TaskFileCommands
     });
   }
 
-  // taskPack { folder, zipPath? } -> zip junto a la carpeta (carpeta incluida en el zip) + SHA-256.
-  public static Task<object?> TaskPackAsync(JsonObject? parameters)
+  // taskPack { folder, format? = "rar" | "zip", zipPath? (ruta de salida), clean? = true, closeDrawings? = true }
+  // v1.7.0: cierra (guardando) los dibujos abiertos de la carpeta, borra .bak/.dwl, y empaqueta la
+  // carpeta (incluida en el archivo) en .rar con WinRAR (o .zip). Devuelve entradas, bytes, SHA-256 y si
+  // cabe como adjunto del conector de Gmail (unos 7.5 MB).
+  public static async Task<object?> TaskPackAsync(JsonObject? parameters)
   {
     var folder = PluginRuntime.GetRequiredString(parameters, "folder").TrimEnd('\\', '/');
-    var zipPath = PluginRuntime.GetOptionalString(parameters, "zipPath");
-    var clean = PluginRuntime.GetOptionalBool(parameters, "clean") ?? false;
-    if (clean && Directory.Exists(folder)) TaskCleanupAsync(new JsonObject { ["folder"] = folder });
+    var outPath = PluginRuntime.GetOptionalString(parameters, "zipPath");
+    var format = (PluginRuntime.GetOptionalString(parameters, "format") ?? "rar").ToLowerInvariant();
+    var clean = PluginRuntime.GetOptionalBool(parameters, "clean") ?? true;
+    var closeDrawings = PluginRuntime.GetOptionalBool(parameters, "closeDrawings") ?? true;
     if (!Directory.Exists(folder))
       throw new JsonRpcDispatchException("CIVIL3D.INVALID_INPUT", $"No existe la carpeta: {folder}");
-    var name = Path.GetFileName(folder);
-    if (string.IsNullOrWhiteSpace(zipPath)) zipPath = folder + ".zip";
 
-    var entries = new List<Dictionary<string, object?>>();
-    using (var fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write))
-    using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+    var closed = closeDrawings ? await TareaLnPlusCommands.CloseDrawingsInAsync(folder) : new List<string>();
+    object? cleanup = null;
+    if (clean) cleanup = await TaskCleanupAsync(new JsonObject { ["folder"] = folder });
+
+    var rarExe = format == "rar" ? TareaLnPlusCommands.FindRar() : null;
+    if (format == "rar" && rarExe == null) format = "zip"; // sin WinRAR: zip
+    var name = Path.GetFileName(folder);
+    var parent = Path.GetDirectoryName(folder)!;
+    if (string.IsNullOrWhiteSpace(outPath)) outPath = folder + (format == "rar" ? ".rar" : ".zip");
+
+    var files = Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
+      .Where(f => !SkipExtensions.Contains(Path.GetExtension(f).ToLowerInvariant())).ToList();
+    var entries = files.Select(f => new Dictionary<string, object?>
     {
-      foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+      ["path"] = name + "/" + Path.GetRelativePath(folder, f).Replace('\\', '/'),
+      ["bytes"] = new FileInfo(f).Length,
+    }).ToList();
+
+    if (File.Exists(outPath)) File.Delete(outPath); // se reemplaza la salida anterior
+    if (format == "rar")
+    {
+      TareaLnPlusCommands.MakeRar(rarExe!, parent, outPath, files.Select(f => Path.GetRelativePath(parent, f)));
+    }
+    else
+    {
+      using var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write);
+      using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
+      foreach (var file in files)
       {
-        if (SkipExtensions.Contains(Path.GetExtension(file).ToLowerInvariant())) continue;
-        var rel = Path.GetRelativePath(folder, file).Replace('\\', '/');
-        var entry = zip.CreateEntry(name + "/" + rel, CompressionLevel.Optimal);
-        // FileShare.ReadWrite: el DWG puede seguir abierto en Civil 3D.
+        var entry = zip.CreateEntry(name + "/" + Path.GetRelativePath(folder, file).Replace('\\', '/'), CompressionLevel.Optimal);
         using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var dst = entry.Open();
         src.CopyTo(dst);
-        entries.Add(new Dictionary<string, object?> { ["path"] = name + "/" + rel, ["bytes"] = new FileInfo(file).Length });
       }
     }
 
-    string sha;
-    using (var sha256 = SHA256.Create())
-    using (var zs = File.OpenRead(zipPath))
-      sha = Convert.ToHexString(sha256.ComputeHash(zs)).ToLowerInvariant();
-
-    return Task.FromResult<object?>(new Dictionary<string, object?>
+    var bytes = new FileInfo(outPath).Length;
+    return new Dictionary<string, object?>
     {
-      ["zip"] = zipPath,
-      ["bytes"] = new FileInfo(zipPath).Length,
-      ["sha256"] = sha,
+      ["archive"] = outPath,
+      ["format"] = format,
+      ["bytes"] = bytes,
+      ["sha256"] = TareaLnPlusCommands.Sha256(outPath),
+      ["gmailAttachable"] = bytes <= 7_500_000,
       ["entries"] = entries,
-      ["note"] = "Para adjuntarlo en Gmail: copiar el zip a la sesion y usar sha256:<hash>:<ruta con />.",
-    });
+      ["closedDrawings"] = closed,
+      ["cleanup"] = cleanup,
+    };
   }
 }

@@ -180,8 +180,22 @@ const CorridorRegionDeleteArgsSchema = z.object({
 
 // ─── Canonical input shape ────────────────────────────────────────────────────
 
+const CorridorCreateArgsSchema = z.object({
+  action: z.literal("create"),
+  name: z.string().min(1),
+  alignment: z.string().min(1),
+  profile: z.string().min(1),
+  assemblyName: z.string().min(1),
+  surface: z.string().optional(),
+  style: z.string().optional(),
+  layer: z.string().optional(),
+  frequency: z.number().positive().optional(),
+  rebuild: z.boolean().optional(),
+});
+
 const canonicalCorridorInputShape = {
   action: z.enum([
+    "create",
     "list",
     "get",
     "rebuild",
@@ -210,6 +224,12 @@ const canonicalCorridorInputShape = {
   frequency: z.number().positive().optional(),
   frequencyAtCurves: z.number().positive().optional(),
   frequencyAtKneePoints: z.number().positive().optional(),
+  alignment: z.string().optional().describe("create: alineamiento (linea base Alignment and Profile)"),
+  profile: z.string().optional().describe("create: perfil de rasante"),
+  surface: z.string().optional().describe("create: superficie objetivo de todos los subensamblajes"),
+  style: z.string().optional().describe("create: estilo de obra lineal (por defecto el del dibujo)"),
+  layer: z.string().optional().describe("create: capa (por defecto la de la configuracion, p. ej. C-ROAD-CORR)"),
+  rebuild: z.boolean().optional().describe("create: generar al crear (por defecto true)"),
 };
 
 // ─── Domain definition ────────────────────────────────────────────────────────
@@ -217,6 +237,28 @@ const canonicalCorridorInputShape = {
 export const CORRIDOR_DOMAIN_DEFINITION: DomainToolDefinition = {
   domain: "corridor",
   actions: {
+    create: {
+      action: "create",
+      inputSchema: CorridorCreateArgsSchema,
+      responseSchema: z.object({}).passthrough(),
+      capabilities: ["create"],
+      requiresActiveDrawing: true,
+      safeForRetry: false,
+      pluginMethods: ["corridorCreate"],
+      execute: async (args) => await withApplicationConnection(
+        async (appClient) => await appClient.sendCommand("corridorCreate", {
+          name: args.name,
+          alignment: args.alignment,
+          profile: args.profile,
+          assembly: args.assemblyName,
+          surface: args.surface ?? null,
+          style: args.style ?? null,
+          layer: args.layer ?? null,
+          frequency: args.frequency ?? null,
+          rebuild: args.rebuild ?? true,
+        }),
+      ),
+    },
     list: {
       action: "list",
       inputSchema: CorridorListArgsSchema,
@@ -440,9 +482,10 @@ export const CORRIDOR_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_corridor",
       displayName: "Civil 3D Corridor",
-      description: "Reads Civil 3D corridor data, controls rebuild, computes volumes, and manages regions and target mappings through a single domain tool.",
+      description: "Reads Civil 3D corridor data, controls rebuild, computes volumes, and manages regions and target mappings through a single domain tool. create = Create Corridor in one call (name, alignment, profile, assemblyName, surface target, style, layer, frequency) and returns baselines, regions and targets.",
       inputShape: canonicalCorridorInputShape,
       supportedActions: [
+        "create",
         "list",
         "get",
         "rebuild",

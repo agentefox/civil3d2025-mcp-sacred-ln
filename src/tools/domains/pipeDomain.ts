@@ -21,8 +21,17 @@ const PipeFlowSchema = z.object({
 
 const GenericPipeResponseSchema = z.object({}).passthrough();
 
+const PipeSetPartDataArgsSchema = z.object({
+  action: z.literal("set_part_data"),
+  networkName: z.string().min(1),
+  pipes: z.array(z.string()).optional(),
+  field: z.string().optional(),
+  value: z.string().min(1),
+});
+
 const canonicalPipeInputShape = {
   action: z.enum([
+    "set_part_data",
     "list",
     "get",
     "get_pipe",
@@ -58,6 +67,9 @@ const canonicalPipeInputShape = {
   pipeName: z.string().optional(),
   structureName: z.string().optional(),
   fittingName: z.string().optional(),
+  pipes: z.array(z.string()).optional().describe("set_part_data: tubos a cambiar (por defecto todos los de la red)"),
+  field: z.string().optional().describe("set_part_data: campo de Part Data (por defecto Material)"),
+  value: z.string().optional().describe("set_part_data: valor nuevo, p. ej. Ductile Iron"),
   targetType: z.enum(["surface", "pipe_network"]).optional(),
   targetName: z.string().optional(),
   partsList: z.string().optional(),
@@ -336,6 +348,21 @@ function chooseBestPart(partNames: string[], requiredDiameter: number, flow: num
 export const PIPE_DOMAIN_DEFINITION: DomainToolDefinition = {
   domain: "pipe",
   actions: {
+    set_part_data: {
+      action: "set_part_data",
+      inputSchema: PipeSetPartDataArgsSchema,
+      responseSchema: GenericPipeResponseSchema,
+      capabilities: ["edit"],
+      requiresActiveDrawing: true,
+      safeForRetry: true,
+      pluginMethods: ["pipeSetPartData"],
+      execute: async (args) => await withApplicationConnection(async (appClient) => await appClient.sendCommand("pipeSetPartData", {
+        network: args.networkName,
+        pipes: args.pipes ?? [],
+        field: args.field ?? "Material",
+        value: args.value,
+      })),
+    },
     list: {
       action: "list",
       inputSchema: PipeListArgsSchema,
@@ -805,7 +832,7 @@ export const PIPE_DOMAIN_DEFINITION: DomainToolDefinition = {
       description: "Reads, analyzes, designs, and manages Civil 3D gravity and pressure pipe systems through a single domain tool.",
       inputShape: canonicalPipeInputShape,
       supportedActions: [
-        "list", "get", "get_pipe", "get_structure", "check_interference", "create", "add_pipe", "add_structure",
+        "set_part_data", "list", "get", "get_pipe", "get_structure", "check_interference", "create", "add_pipe", "add_structure",
         "catalog_list", "calculate_hgl", "hydraulic_analysis", "get_structure_properties", "size_network", "automate_profile_view",
         "list_pressure_networks", "get_pressure_network", "create_pressure_network", "delete_pressure_network",
         "assign_pressure_parts_list", "set_pressure_cover", "validate_pressure_network", "export_pressure_network",
@@ -817,9 +844,12 @@ export const PIPE_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_pipe_network",
       displayName: "Civil 3D Pipe Network",
-      description: "Reads Civil 3D pipe network data including networks, pipes, structures, and interference checks.",
+      description: "Reads Civil 3D pipe network data including networks, pipes, structures, and interference checks. set_part_data changes a Part Data field (default Material, e.g. PVC to Ductile Iron) of all or some pipes of a network in one call.",
       inputShape: {
-        action: z.enum(["list", "get", "get_pipe", "get_structure", "check_interference"]),
+        action: z.enum(["list", "get", "get_pipe", "get_structure", "check_interference", "set_part_data"]),
+        pipes: z.array(z.string()).optional().describe("set_part_data: tubos (por defecto todos)"),
+        field: z.string().optional().describe("set_part_data: campo (por defecto Material)"),
+        value: z.string().optional().describe("set_part_data: valor nuevo"),
         name: z.string().optional(),
         networkName: z.string().optional(),
         pipeName: z.string().optional(),
@@ -827,7 +857,7 @@ export const PIPE_DOMAIN_DEFINITION: DomainToolDefinition = {
         targetType: z.enum(["surface", "pipe_network"]).optional(),
         targetName: z.string().optional(),
       },
-      supportedActions: ["list", "get", "get_pipe", "get_structure", "check_interference"],
+      supportedActions: ["list", "get", "get_pipe", "get_structure", "check_interference", "set_part_data"],
       resolveAction: (rawArgs) => ({ action: String(rawArgs.action ?? ""), args: rawArgs }),
     },
     {

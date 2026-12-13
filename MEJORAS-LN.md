@@ -84,3 +84,19 @@ Variables de entorno del servidor:
   `h2` por figura y `pdf: true` para exportar el PDF con LibreOffice (avisa si falta la fuente Arial).
 - `_leonard/entregar-rar.bat`: empaqueta en `.rar` (WinRAR) el DWG, el Word y el PDF de la carpeta
   indicada en `D:\MCP\entrega.txt`, sin .bak ni .dwl; no borra nada; log en `D:\MCP\entrega.log`.
+
+## v1.7.0 (12/12/2026) - menos llamadas y menos tokens en tareas
+- `civil3d_drawing task_summary`: en una llamada, superficies, alineamientos con perfiles y vistas,
+  ensamblajes, obras lineales (lineas base, regiones, frecuencia, objetivos), redes con tubos
+  (tamano, material, longitud, pendiente), emplazamientos (parcelas y lineas caracteristicas) y puntos.
+  Reemplaza las consultas C# escritas en cada tarea.
+- `civil3d_corridor create`: Create Corridor en una llamada (name, alignment, profile, assemblyName,
+  surface, style, layer, frequency, rebuild). Frecuencias y capa de la configuracion del dibujo, como el
+  cuadro; objetivo de superficie en todos los subensamblajes. Probado contra el resultado del cuadro (S9.1).
+- `civil3d_pipe_network set_part_data` (y `civil3d_pipe`): cambia un dato de Part Data (Material por
+  defecto) de toda una red o de tubos indicados, con antes/despues (S10). `civil3d_pipe_network` pasa a
+  la lista de herramientas publicadas (correr `D:\MCP\REGISTRAR-MCPS.bat` una vez).
+- `civil3d_drawing task_pack`: por defecto cierra y guarda los dibujos abiertos de la carpeta, borra
+  .bak/.dwl, empaqueta en .rar con WinRAR (`format: "zip"` para zip) y devuelve sha256 y
+  `gmailAttachable` (hasta 7.5 MB). Ya no hace falta `entregar-rar.bat` ni abrir otro dibujo.
+- `civil3d_drawing task_fonts`: copia Arial a `D:\MCP\fonts` para generar el PDF del Word con Arial real.
