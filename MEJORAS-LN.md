@@ -93,8 +93,8 @@ Variables de entorno del servidor:
 - `civil3d_corridor create`: Create Corridor en una llamada (name, alignment, profile, assemblyName,
   surface, style, layer, frequency, rebuild). Frecuencias y capa de la configuracion del dibujo, como el
   cuadro; objetivo de superficie en todos los subensamblajes. Probado contra el resultado del cuadro (S9.1).
-- `civil3d_pipe_network set_part_data` (y `civil3d_pipe`): cambia un dato de Part Data (Material por
-  defecto) de toda una red o de tubos indicados, con antes/despues (S10). `civil3d_pipe_network` pasa a
+- `civil3d_pipe set_part_data`: cambia un dato de Part Data (Material por
+  defecto) de toda una red o de tubos indicados, con antes/despues (S10). `civil3d_pipe` pasa a
   la lista de herramientas publicadas (correr `D:\MCP\REGISTRAR-MCPS.bat` una vez).
 - `civil3d_drawing task_pack`: por defecto cierra y guarda los dibujos abiertos de la carpeta, borra
   .bak/.dwl, empaqueta en .rar con WinRAR (`format: "zip"` para zip) y devuelve sha256 y
