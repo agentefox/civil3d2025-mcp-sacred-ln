@@ -2,8 +2,11 @@
 // Uso: node informe.cjs spec.json
 // spec: { sesion, alumno?, curso?, nivel?, imgDir, out, blocks: [
 //   {h:"1. Titulo"}, {p:"Texto"}, {fig:"01.jpg", cap:"Figura 1. ..."}, {crop:[x0,y0,x1,y1]} (opcional en fig),
-//   {table:[["Encabezado",...],[...]], widths:[2500,6526]} ] }
-// Arial 11, titulos de figura Arial 8 cursiva, A4, margenes 2.54 cm, imagen max 600x430 px.
+//   {table:[["Encabezado",...],[...]], widths:[2500,6526]} ],
+//   maxH?: alto maximo de figura en px (por defecto 280: dos figuras y texto por hoja, sin media hoja en blanco),
+//   maxW?: ancho maximo (600), h2 en un fig: alto maximo solo para esa figura,
+//   pdf?: true -> tambien exporta el PDF con LibreOffice (exige la fuente Arial instalada: ver SKILL tarea-icip-civil3d) }
+// Arial 11 (tambien el tema del documento), titulos de figura Arial 8 cursiva, A4, margenes 2.54 cm.
 const fs = require('fs'), path = require('path');
 const { Document, Packer, Paragraph, TextRun, ImageRun, Table, TableRow, TableCell, WidthType, AlignmentType, ShadingType, BorderStyle } = require('docx');
 const spec = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -22,7 +25,7 @@ function dims(buf) {
 }
 const P = (t, keep) => new Paragraph({ alignment: AlignmentType.JUSTIFIED, keepNext: !!keep, spacing: { after: 160, line: 276 }, children: [new TextRun({ text: t, font: F, size: 22 })] });
 const H = t => new Paragraph({ spacing: { before: 280, after: 140 }, keepNext: true, children: [new TextRun({ text: t, font: F, size: 24, bold: true })] });
-function fig(file, cap, crop) {
+function fig(file, cap, crop, mh) {
   let buf = fs.readFileSync(path.join(spec.imgDir, file));
   if (crop) {
     // recorte con Python/PIL (crop = [x0, y0, x1, y1] en pixeles)
@@ -31,7 +34,7 @@ function fig(file, cap, crop) {
     buf = fs.readFileSync(out);
   }
   const d = dims(buf);
-  const s = Math.min(600 / d.w, 430 / d.h, 1);
+  const s = Math.min((spec.maxW || 600) / d.w, (mh || spec.maxH || 280) / d.h, 1);
   return [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: { before: 120, after: 60 }, children: [new ImageRun({ type: d.t, data: buf, transformation: { width: Math.round(d.w * s), height: Math.round(d.h * s) } })] }),
     new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: cap, font: F, size: 16, italics: true })] })];
 }
@@ -51,8 +54,25 @@ spec.blocks.forEach((b, i) => {
   const next = spec.blocks[i + 1] || {};
   if (b.h) c.push(H(b.h));
   else if (b.p) c.push(P(b.p, !!(next.fig || next.table)));
-  else if (b.fig) c.push(...fig(b.fig, b.cap || '', b.crop));
+  else if (b.fig) c.push(...fig(b.fig, b.cap || '', b.crop, b.h2));
   else if (b.table) { c.push(tbl(b.table, b.widths)); c.push(P('')); }
 });
 const doc = new Document({ styles: { default: { document: { run: { font: F, size: 22 } } } }, sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 } } }, children: c }] });
-Packer.toBuffer(doc).then(b => { fs.writeFileSync(spec.out, b); console.log('OK', spec.out); });
+// Tema del documento en Arial (sin Calibri/Calibri Light en lineas vacias, imagenes ni estilos de Word)
+Packer.toBuffer(doc).then(async b => {
+  let JSZip; try { JSZip = require('jszip'); } catch { JSZip = require(require.resolve('jszip', { paths: [require.resolve('docx')] })); }
+  const z = await JSZip.loadAsync(b);
+  for (const f of Object.keys(z.files).filter(n => /^word\/theme\/.*\.xml$/.test(n))) {
+    const x = await z.file(f).async('string');
+    z.file(f, x.replace(/(<a:(?:latin|ea|cs) typeface=")[^"]*(")/g, '$1Arial$2'));
+  }
+  const out = await z.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  fs.writeFileSync(spec.out, out); console.log('OK', spec.out);
+  if (spec.pdf) {
+    const cp = require('child_process');
+    let f = ''; try { f = cp.execSync('fc-match -f "%{family}" Arial').toString(); } catch {}
+    if (!/^Arial/.test(f)) console.log('AVISO: Arial no esta instalada (fc-match da "' + f + '"): el PDF saldria con otra letra. Copiar arial*.ttf a ~/.fonts y correr fc-cache -f.');
+    cp.execFileSync('soffice', ['--headless', '--convert-to', 'pdf', '--outdir', path.dirname(path.resolve(spec.out)), spec.out], { stdio: 'ignore' });
+    console.log('OK', spec.out.replace(/\.docx$/i, '.pdf'));
+  }
+});

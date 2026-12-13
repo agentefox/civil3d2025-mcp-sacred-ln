@@ -77,3 +77,10 @@ Variables de entorno del servidor:
 - `civil3d_parcel renumber` (horario/antihorario/norte-sur, desde la parcela mas al norte o `start`;
   fija el contador del emplazamiento por COM), `segment_labels` y `labels_declutter` (escala de
   anotacion y desplazamiento de etiquetas superpuestas con linea guia).
+
+## Herramientas de entrega (12/12/2026, tareas S9.1 y S10)
+- `_leonard/informe/informe.cjs`: tema del documento en Arial (sin Calibri en lineas vacias ni imagenes),
+  alto maximo de figura `maxH` (280 px por defecto, dos figuras por hoja sin media hoja en blanco),
+  `h2` por figura y `pdf: true` para exportar el PDF con LibreOffice (avisa si falta la fuente Arial).
+- `_leonard/entregar-rar.bat`: empaqueta en `.rar` (WinRAR) el DWG, el Word y el PDF de la carpeta
+  indicada en `D:\MCP\entrega.txt`, sin .bak ni .dwl; no borra nada; log en `D:\MCP\entrega.log`.
