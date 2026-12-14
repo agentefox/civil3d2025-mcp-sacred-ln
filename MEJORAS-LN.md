@@ -100,3 +100,16 @@ Variables de entorno del servidor:
   .bak/.dwl, empaqueta en .rar con WinRAR (`format: "zip"` para zip) y devuelve sha256 y
   `gmailAttachable` (hasta 7.5 MB). Ya no hace falta `entregar-rar.bat` ni abrir otro dibujo.
 - `civil3d_drawing task_fonts`: copia Arial a `D:\MCP\fonts` para generar el PDF del Word con Arial real.
+
+## v1.8.0 (13/12/2026) - civil3d_sac: Subassembly Composer sin interfaz
+- Herramienta nueva `civil3d_sac` (solo servidor, sin plugin): `src/tools/domains/sacDomain.ts` y
+  `src/utils/sacPackage.ts` (ZIP propio con zlib, sin dependencias).
+- `build`: escribe el .pkt completo en una llamada (name, description, version, steps: point {number,
+  geometry = DeltaXAndDeltaY por defecto, deltaX, deltaY (numero o expresion), from, args} y link
+  {number, start, end}); valida referencias y relee el archivo. `add`: agrega pasos a un .pkt (si solo
+  tiene puntos y links). `get`: lista puntos, links y otros elementos, con avisos. `open`: abre Composer.
+- Formato tomado del .pkt de la S12 guardado por Composer 2025 (13.7.1519.0). Probado: el .pkt generado
+  para S12 es equivalente al de Composer, y uno con P2 y P3 desde otro punto (From Point) abre en
+  Composer con la vista previa y las propiedades correctas.
+- Pendiente: otros tipos de geometria (Slope and Delta X, etc.), codigos, parametros de entrada y
+  objetivos: hace falta un .pkt guardado por Composer con cada uno para copiar su formato.
