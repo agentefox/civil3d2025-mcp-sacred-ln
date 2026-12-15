@@ -113,3 +113,10 @@ Variables de entorno del servidor:
   Composer con la vista previa y las propiedades correctas.
 - Pendiente: otros tipos de geometria (Slope and Delta X, etc.), codigos, parametros de entrada y
   objetivos: hace falta un .pkt guardado por Composer con cada uno para copiar su formato.
+
+## v1.9.0 (15/12/2026) - civil3d_sac: puntos auxiliares, objetivos y parametros
+- Pasos `auxpoint` (Auxiliary Point, CreateAuxPoint) y geometria `SlopeToSurface` en point/auxpoint: `slope` (-0.1 o "-10%"), `surface`, `reverse`.
+- `link`: Add Link to From Point (por defecto AL<n> en auxpoint con from).
+- `targets` (Target Parameters, tipo Surface) e `inputs` (Input/Output Parameters, Double Input con default) en build y add; `get` los lista.
+- Argumentos tipados (Double, Boolean, SurfaceTarget) y lectura de .pkt con puntos auxiliares.
+- Verificado contra los .pkt guardados por Composer 2025 en las tareas S13 (P1, AP1 Slope to Surface -10 % a Surface) y S14 (Distancia_Horizontal Double Input 5): mismo contenido.

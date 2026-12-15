@@ -1,6 +1,6 @@
 {
   "name": "civil3d2025-mcp-sacred-ln",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "MCP para Civil 3D 2025 - version mejorada por Ing. Leonard Natividad (base Sacred-G/Civil3D-mcp, MIT).",
   "main": "build/index.js",
   "type": "module",

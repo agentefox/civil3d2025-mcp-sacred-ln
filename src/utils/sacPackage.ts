@@ -1,7 +1,9 @@
 // Subassembly Composer (.pkt) sin la interfaz: un .pkt es un ZIP (OPC) con un .xaml de Windows Workflow
 // (Flowchart con CreatePoint / CreateLink) y archivos XML de catalogo (.atc), configuracion y vista previa.
 // Formato tomado de un .pkt guardado por Subassembly Composer 2025 (13.7.1519.0), tarea S12, 13/12/2026.
-// Ing. Leonard Natividad - civil3d2025-mcp-sacred-ln v1.8.0
+// v1.9.0: punto auxiliar (CreateAuxPoint), Slope to Surface, objetivos de superficie y parametros de entrada Double,
+// tomados de los .pkt de las tareas S13 y S14 (15/12/2026).
+// Ing. Leonard Natividad - civil3d2025-mcp-sacred-ln v1.9.0
 import { deflateRawSync, inflateRawSync } from "zlib";
 import { randomUUID } from "crypto";
 
@@ -75,25 +77,50 @@ export function zipRead(buf: Buffer): Map<string, Buffer> {
 }
 
 // ------------------------------------------------------------------ modelo
+export type ArgValue = number | string | boolean;
 export type SacPoint = {
-  type: "point";
+  /** point = Point (Geometry); auxpoint = Auxiliary Point. */
+  type: "point" | "auxpoint";
   number: string;
-  /** Point Geometry Type (Positioning). Verificado: DeltaXAndDeltaY. */
+  /** Point Geometry Type (Positioning). Verificados: DeltaXAndDeltaY, SlopeToSurface. */
   geometry?: string;
   deltaX?: number | string;
   deltaY?: number | string;
   from?: string;
-  /** Argumentos extra o de otros tipos de geometria: clave -> numero o expresion. */
-  args?: Record<string, number | string>;
+  /** SlopeToSurface: pendiente decimal (-0.1) o texto con % ("-10%"). */
+  slope?: number | string;
+  /** SlopeToSurface: nombre del objetivo de superficie (Target Parameters). */
+  surface?: string;
+  /** SlopeToSurface: Reverse Slope Direction. */
+  reverse?: boolean;
+  /** Add Link to From Point: nombre del link (AL1), false sin link. Por defecto: auxpoint con from -> AL<n>. */
+  link?: string | false;
+  /** Argumentos extra o de otros tipos de geometria: clave -> numero, booleano o expresion. */
+  args?: Record<string, ArgValue>;
 };
 export type SacLink = { type: "link"; number: string; start: string; end: string };
 export type SacStep = SacPoint | SacLink;
-export type SacSpec = { name: string; description?: string; version?: string; steps: SacStep[] };
+/** Input/Output Parameters: verificado Type Double, Direction Input. */
+export type SacInput = { name: string; type?: "double"; default?: number; displayName?: string; description?: string };
+/** Target Parameters: verificado Type Surface. */
+export type SacTarget = { name: string; type?: "surface" };
+export type SacSpec = { name: string; description?: string; version?: string; inputs?: SacInput[]; targets?: SacTarget[]; steps: SacStep[] };
+
+const isPoint = (s: SacStep): s is SacPoint => s.type === "point" || s.type === "auxpoint";
+
+function slopeValue(v: number | string): number {
+  if (typeof v === "number") return v;
+  const t = v.trim();
+  const n = parseFloat(t.replace("%", ""));
+  if (Number.isNaN(n)) throw new Error(`Pendiente no valida: ${v}`);
+  return t.endsWith("%") ? n / 100 : n;
+}
 
 const XML_ESC = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Numero tal cual o expresion VB entre corchetes (p. ej. Width -> [Width]). */
-function argValue(v: number | string): string {
+function argValue(v: ArgValue): string {
+  if (typeof v === "boolean") return v ? "True" : "False";
   if (typeof v === "number") return String(v);
   const t = v.trim();
   if (/^-?\d+(\.\d+)?$/.test(t)) return t;
@@ -104,11 +131,31 @@ export function validateSpec(spec: SacSpec): string[] {
   const errors: string[] = [];
   const points = new Set<string>();
   const names = new Set<string>();
+  const ident = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  const params = new Set<string>(["Side"]);
+  for (const p of [...(spec.inputs ?? []), ...(spec.targets ?? [])]) {
+    if (!ident.test(p.name)) errors.push(`Parametro ${p.name}: solo letras, numeros y _ (sin espacios)`);
+    if (params.has(p.name)) errors.push(`Parametro ${p.name} repetido`);
+    params.add(p.name);
+  }
+  for (const p of spec.inputs ?? []) if (p.type && p.type !== "double") errors.push(`Parametro ${p.name}: solo Type double esta verificado`);
+  for (const t of spec.targets ?? []) if (t.type && t.type !== "surface") errors.push(`Objetivo ${t.name}: solo Type surface esta verificado`);
+  const surfaces = new Set((spec.targets ?? []).map((t) => t.name));
   spec.steps.forEach((s, i) => {
     if (names.has(s.number)) errors.push(`Paso ${i + 1}: ${s.number} esta repetido`);
     names.add(s.number);
-    if (s.type === "point") {
+    if (isPoint(s)) {
       if (s.from && !points.has(s.from)) errors.push(`Paso ${i + 1}: ${s.number} parte de ${s.from}, que no existe antes`);
+      if ((s.geometry ?? "DeltaXAndDeltaY") === "SlopeToSurface") {
+        if (!s.from) errors.push(`Paso ${i + 1}: ${s.number} (SlopeToSurface) necesita from`);
+        const sf = s.surface ?? String(s.args?.SurfaceTarget3 ?? "").replace(/^\[|\]$/g, "");
+        if (!sf) errors.push(`Paso ${i + 1}: ${s.number} (SlopeToSurface) necesita surface`);
+        else if (!surfaces.has(sf)) errors.push(`Paso ${i + 1}: ${s.number} usa el objetivo ${sf}, que no esta en targets`);
+      }
+      if (typeof s.link === "string") {
+        if (names.has(s.link)) errors.push(`Paso ${i + 1}: el link ${s.link} esta repetido`);
+        names.add(s.link);
+      }
       points.add(s.number);
     } else {
       for (const p of [s.start, s.end]) if (!points.has(p)) errors.push(`Paso ${i + 1}: ${s.number} usa el punto ${p}, que no existe antes`);
@@ -145,21 +192,37 @@ function activityXml(s: SacStep, id: number): string {
       </asa1:CreateLink>`;
   }
   const geometry = s.geometry ?? "DeltaXAndDeltaY";
-  const args: Record<string, number | string> = { ...(s.args ?? {}) };
+  const args: Record<string, ArgValue> = { ...(s.args ?? {}) };
   if (geometry === "DeltaXAndDeltaY") {
     if (args.DeltaX1 === undefined) args.DeltaX1 = s.deltaX ?? 0;
     if (args.DeltaY1 === undefined) args.DeltaY1 = s.deltaY ?? 0;
+  } else if (geometry === "SlopeToSurface") {
+    // claves y valores por defecto como los guarda Composer 2025 (S13)
+    if (s.slope !== undefined || args.Slope3 === undefined) args.Slope3 = s.slope !== undefined ? slopeValue(s.slope) : -0.02;
+    if (s.reverse !== undefined || args.ReverseSlopeDirection3 === undefined) args.ReverseSlopeDirection3 = s.reverse ?? false;
+    if (s.surface) args.SurfaceTarget3 = `[${s.surface}]`;
+    if (args.DeltaXForLayout3 === undefined) args.DeltaXForLayout3 = 5;
+    if (args.ShowErrors === undefined) args.ShowErrors = true;
   }
+  const argType = (k: string, v: ArgValue) =>
+    typeof v === "boolean" ? "x:Boolean" : /SurfaceTarget/.test(k) ? "asw:SurfaceTarget" : "x:Double";
   const argXml = Object.entries(args)
-    .map(([k, v]) => `<InArgument x:TypeArguments="x:Double" x:Key="${XML_ESC(k)}">${argValue(v)}</InArgument>`)
+    .map(([k, v]) => `<InArgument x:TypeArguments="${argType(k, v)}" x:Key="${XML_ESC(k)}">${argValue(v)}</InArgument>`)
     .join("\n          ");
   const from = s.from ? `"${XML_ESC(s.from)}"` : `"{x:Null}"`;
-  return `<asa1:CreatePoint AutoLinkCodes="{x:Null}" AutoLinkGeometryName="{x:Null}" FromPoint=${from} PointCodes="{x:Null}" ActivityId="${id}" ApplyAOR="False" AutoLink="False" DisplayName="${n}" PointNumber="${n}" Positioning="${XML_ESC(geometry)}" Side="[Side]" ${COMMON}>
-        <asa1:CreatePoint.Arguments>
+  const tag = s.type === "auxpoint" ? "CreateAuxPoint" : "CreatePoint";
+  const linkName = s.link === undefined
+    ? (s.type === "auxpoint" && s.from ? "AL" + (s.number.match(/\d+$/)?.[0] ?? String(id)) : undefined)
+    : s.link || undefined;
+  const linkAttrs = linkName
+    ? `AutoLink="True" AutoLinkGeometryName="${XML_ESC(linkName)}" DisplayName="${n}&amp;${XML_ESC(linkName)}"`
+    : `AutoLink="False" AutoLinkGeometryName="{x:Null}" DisplayName="${n}"`;
+  return `<asa1:${tag} AutoLinkCodes="{x:Null}" FromPoint=${from} PointCodes="{x:Null}" ActivityId="${id}" ApplyAOR="False" ${linkAttrs} PointNumber="${n}" Positioning="${XML_ESC(geometry)}" Side="[Side]" ${COMMON}>
+        <asa1:${tag}.Arguments>
           ${argXml}
-        </asa1:CreatePoint.Arguments>
+        </asa1:${tag}.Arguments>
         ${EXPANDED}
-      </asa1:CreatePoint>`;
+      </asa1:${tag}>`;
 }
 
 const ENUM_VARS: [string, number][] = [
@@ -185,7 +248,20 @@ export function buildXaml(spec: SacSpec): string {
   const vars = ENUM_VARS.map(([nm, v]) =>
     `      <Variable x:TypeArguments="asw:EnumType" Default="[new EnumType(${v}, &quot;${nm}&quot;)]" Modifiers="ReadOnly" Name="${nm}" />`).join("\n");
   const height = Math.max(636, y0 + steps.length * dy + 60);
-  return `﻿<Activity mc:Ignorable="sap sads" x:Class="Subassembly" this:Subassembly.Side="[new EnumType(-1, &quot;None&quot;, &quot;Side&quot;)]"
+  const prop = (nm: string, type: string) => `
+    <x:Property Name="${nm}" Type="${type}">
+      <x:Property.Attributes>
+        <asw:EnabledFlag2Attribute EnabledFlag="True" />
+      </x:Property.Attributes>
+    </x:Property>`;
+  const params = [
+    ...(spec.inputs ?? []).map((p) => ({ head: ` this:Subassembly.${p.name}="${p.default ?? 0}"`, member: prop(p.name, "InArgument(x:Double)") })),
+    ...(spec.targets ?? []).map((t) => ({
+      head: ` this:Subassembly.${t.name}="[new PreviewSurfaceTarget(&quot;${t.name}&quot;, True, 1000, 0, -1000, 0)]"`,
+      member: prop(t.name, "InArgument(asw:SurfaceTarget)"),
+    })),
+  ];
+  return `﻿<Activity mc:Ignorable="sap sads" x:Class="Subassembly" this:Subassembly.Side="[new EnumType(-1, &quot;None&quot;, &quot;Side&quot;)]"${params.map((p) => p.head).join("")}
  xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
  xmlns:asa="clr-namespace:Autodesk.SubassemblyComposer.API;assembly=Subassembly.API"
  xmlns:asa1="clr-namespace:Autodesk.SubassemblyComposer.ActivityLibrary;assembly=Subassembly.ActivityLibrary"
@@ -207,7 +283,7 @@ export function buildXaml(spec: SacSpec): string {
       <x:Property.Attributes>
         <asw:EnabledFlag2Attribute EnabledFlag="True" />
       </x:Property.Attributes>
-    </x:Property>
+    </x:Property>${params.map((p) => p.member).join("")}
   </x:Members>
   <sap:VirtualizedContainerService.HintSize>654,${height + 40}</sap:VirtualizedContainerService.HintSize>
   <mva:VisualBasic.Settings>Assembly references and imported namespaces serialized as XML namespaces</mva:VisualBasic.Settings>
@@ -226,7 +302,10 @@ ${vars}
       <x:Reference>__ReferenceID0</x:Reference>
     </Flowchart.StartNode>
     ${nested}
-${refs}` : ""}
+${refs}` : `
+    <Flowchart.StartNode>
+      <x:Null />
+    </Flowchart.StartNode>`}
   </Flowchart>
 </Activity>`;
 }
@@ -238,6 +317,10 @@ export function buildPkt(spec: SacSpec): Buffer {
   const name = spec.name.replace(/[^A-Za-z0-9_]/g, "_");
   const version = spec.version ?? "0.1";
   const desc = spec.description ? XML_ESC(spec.description) : "";
+  const inputs = spec.inputs ?? [];
+  const paramsXml = inputs.length
+    ? `<Params>\n${inputs.map((p) => `            <${p.name} DataType="double" TypeInfo="16" DisplayName="${XML_ESC(p.displayName ?? p.name)}" Description="${XML_ESC(p.description ?? p.name)}">${p.default ?? 0}</${p.name}>`).join("\n")}\n          </Params>`
+    : "<Params />";
   const atc = `<?xml version="1.0"?>
 <Category xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ItemID idValue="{${guid()}}" />
@@ -273,7 +356,7 @@ export function buildPkt(spec: SacSpec): Buffer {
           <GeometryGenerateMode>UseDotNet</GeometryGenerateMode>
           <DotNetClass Assembly="${key}.xaml">Subassembly.${name}</DotNetClass>
           <Version>${version}</Version>
-          <Params />
+          ${paramsXml}
         </AeccDbSubassembly>
         <Units>m</Units>
       </Data>
@@ -339,7 +422,7 @@ const attr = (tag: string, a: string) => {
   return m && m[1] !== "{x:Null}" ? m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&") : undefined;
 };
 
-export function readPkt(buf: Buffer): { name?: string; version?: string; steps: SacStep[]; otherActivities: string[]; warnings: string[] } {
+export function readPkt(buf: Buffer): { name?: string; version?: string; inputs: SacInput[]; targets: SacTarget[]; steps: SacStep[]; otherActivities: string[]; warnings: string[] } {
   const files = zipRead(buf);
   const xamlEntry = [...files.entries()].find(([n]) => n.toLowerCase().endsWith(".xaml"));
   if (!xamlEntry) throw new Error("El .pkt no tiene .xaml");
@@ -352,22 +435,45 @@ export function readPkt(buf: Buffer): { name?: string; version?: string; steps: 
   let m: RegExpExecArray | null;
   while ((m = re.exec(xaml))) {
     const kind = m[1], tag = " " + m[2];
-    if (kind === "CreatePoint") {
-      const close = xaml.indexOf("</asa1:CreatePoint>", m.index);
+    if (kind === "CreatePoint" || kind === "CreateAuxPoint") {
+      const close = xaml.indexOf(`</asa1:${kind}>`, m.index);
       const body = close > 0 ? xaml.slice(m.index, close) : "";
-      const args: Record<string, string> = {};
-      for (const a of body.matchAll(/<InArgument[^>]*x:Key="([^"]+)">([^<]*)</g)) args[a[1]] = a[2];
-      steps.push({ type: "point", number: attr(tag, "PointNumber") ?? "?", geometry: attr(tag, "Positioning"), from: attr(tag, "FromPoint"), args });
+      const args: Record<string, ArgValue> = {};
+      for (const a of body.matchAll(/<InArgument[^>]*x:Key="([^"]+)">([^<]*)</g)) {
+        const v = a[2].replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+        args[a[1]] = v === "True" ? true : v === "False" ? false : /^-?\d+(\.\d+)?(E-?\d+)?$/i.test(v) ? Number(v) : v;
+      }
+      const auto = attr(tag, "AutoLink") === "True";
+      const pt: SacPoint = { type: kind === "CreateAuxPoint" ? "auxpoint" : "point", number: attr(tag, "PointNumber") ?? "?", geometry: attr(tag, "Positioning"), from: attr(tag, "FromPoint"), link: auto ? attr(tag, "AutoLinkGeometryName") ?? false : false, args };
+      if (pt.geometry === "SlopeToSurface") {
+        if (typeof args.Slope3 === "number") pt.slope = args.Slope3;
+        if (typeof args.SurfaceTarget3 === "string") pt.surface = args.SurfaceTarget3.replace(/^\[|\]$/g, "");
+      }
+      steps.push(pt);
     } else if (kind === "CreateLink") {
       steps.push({ type: "link", number: attr(tag, "LinkNumber") ?? "?", start: attr(tag, "StartPoint") ?? "", end: attr(tag, "EndPoint") ?? "" });
     } else if (!kind.includes(".")) {
       other.add(kind);
     }
   }
-  const warnings = validateSpec({ name: "x", steps });
+  const head = xaml.slice(0, xaml.indexOf(">"));
+  const inputs: SacInput[] = [];
+  const targets: SacTarget[] = [];
+  for (const p of xaml.matchAll(/<x:Property Name="([^"]+)" Type="InArgument\(([^)]+)\)"/g)) {
+    if (p[1] === "Side") continue;
+    if (p[2] === "asw:SurfaceTarget") targets.push({ name: p[1], type: "surface" });
+    else if (p[2] === "x:Double") {
+      const d = head.match(new RegExp(`this:Subassembly\\.${p[1]}="([^"]*)"`))?.[1];
+      const pa = atc.match(new RegExp(`<${p[1]} [^>]*DisplayName="([^"]*)" Description="([^"]*)"`));
+      inputs.push({ name: p[1], type: "double", default: d !== undefined ? Number(d) : undefined, displayName: pa?.[1], description: pa?.[2] });
+    } else other.add(`Parametro ${p[1]} (${p[2]})`);
+  }
+  const warnings = validateSpec({ name: "x", inputs, targets, steps });
   return {
     name: atc.match(/<Tool Name="([^"]+)"/)?.[1],
     version: atc.match(/<Version>([^<]+)<\/Version>/)?.[1],
+    inputs,
+    targets,
     steps,
     otherActivities: [...other],
     warnings,
