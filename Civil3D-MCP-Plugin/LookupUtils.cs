@@ -137,6 +137,7 @@ public static class LookupUtils
   private static ObjectId GetStyleId(object collection, Transaction transaction, string? styleName)
   {
     var fallback = ObjectId.Null;
+    var names = new List<string>();
 
     foreach (var objectId in EnumerateObjectIds(collection))
     {
@@ -156,10 +157,19 @@ public static class LookupUtils
       }
 
       var style = transaction.GetObject(objectId, OpenMode.ForRead);
-      if (string.Equals(CivilObjectUtils.GetName(style), styleName, StringComparison.OrdinalIgnoreCase))
+      var name = (style as Autodesk.Civil.DatabaseServices.Styles.StyleBase)?.Name ?? CivilObjectUtils.GetName(style);
+      if (string.Equals(name, styleName, StringComparison.OrdinalIgnoreCase))
       {
         return objectId;
       }
+      if (name != null) names.Add(name);
+    }
+
+    // v1.10.0: con un nombre que no existe ya no devuelve en silencio el primer estilo.
+    if (!string.IsNullOrWhiteSpace(styleName))
+    {
+      throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND",
+        $"No existe el estilo '{styleName}'. Disponibles: {string.Join(", ", names.Take(30))}");
     }
 
     return fallback;

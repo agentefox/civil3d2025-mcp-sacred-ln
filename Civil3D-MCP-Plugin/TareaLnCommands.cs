@@ -517,14 +517,19 @@ public static class TareaLnCommands
         catch (Exception ex) { warnings.Add("Etiquetas de segmento: " + ex.Message); }
       }
 
+      // v1.10.0: indexador por nombre (LookupUtils caia al primer estilo, "Open Space", sin avisar).
       ObjectId styleId = ObjectId.Null, labelId = ObjectId.Null;
       if (!string.IsNullOrWhiteSpace(style))
       {
-        try { styleId = LookupUtils.GetParcelStyleId(civilDoc, tr, style); } catch (Exception ex) { warnings.Add(ex.Message); }
+        var col = civilDoc.Styles.ParcelStyles;
+        if (col.Contains(style)) styleId = col[style];
+        else warnings.Add($"No existe el estilo de parcela '{style}'.");
       }
       if (!string.IsNullOrWhiteSpace(areaLabelStyle))
       {
-        try { labelId = LookupUtils.GetParcelAreaLabelStyleId(civilDoc, tr, areaLabelStyle); } catch (Exception ex) { warnings.Add(ex.Message); }
+        var col = civilDoc.Styles.LabelStyles.ParcelLabelStyles.AreaLabelStyles;
+        if (col.Contains(areaLabelStyle)) labelId = col[areaLabelStyle];
+        else warnings.Add($"No existe el estilo de etiqueta de area '{areaLabelStyle}'.");
       }
 
       var newIds = site.GetParcelIds().Cast<ObjectId>().Where(id => !stage.Before.Contains(id.Handle.ToString())).ToList();

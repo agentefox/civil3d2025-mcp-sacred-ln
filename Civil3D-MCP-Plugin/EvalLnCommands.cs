@@ -420,7 +420,7 @@ public static class EvalLnCommands
     var warnings = new List<string>();
     if (closed.Count > 0 && commandDoc != null)
     {
-      foreach (var p in ModelSpaceIds(db, tr, "AECC_PARCEL").Select(id => (Parcel)tr.GetObject(id, OpenMode.ForRead)))
+      foreach (var p in ModelSpaceIds(db, tr, "AECC_PARCEL").Select(id => tr.GetObject(id, OpenMode.ForRead)).OfType<Parcel>())
       {
         Point3d loc;
         try { loc = p.AreaSelectionLabelLocation; } catch { continue; }
