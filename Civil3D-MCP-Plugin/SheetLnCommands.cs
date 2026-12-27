@@ -4,7 +4,6 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.PlottingServices;
 using App = Autodesk.AutoCAD.ApplicationServices.Application;
-using AcTable = Autodesk.AutoCAD.DatabaseServices.Table;
 
 namespace Civil3DMcpPlugin;
 
@@ -156,7 +155,7 @@ public static class SheetLnCommands
       if (rows.Count > 0)
       {
         var cols = rows.Max(r => r.Count);
-        var tb = new AcTable { TableStyle = db.Tablestyle, Position = new Point3d(px, y, 0) };
+        var tb = new Autodesk.AutoCAD.DatabaseServices.Table { TableStyle = db.Tablestyle, Position = new Point3d(px, y, 0) };
         tb.SetSize(rows.Count + 1, cols);
         var rh = 6.5 * k;
         for (var r = 0; r <= rows.Count; r++) tb.Rows[r].Height = rh;
