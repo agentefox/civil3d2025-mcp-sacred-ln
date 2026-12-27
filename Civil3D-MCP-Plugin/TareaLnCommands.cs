@@ -457,7 +457,14 @@ public static class TareaLnCommands
       }
     }
 
-    return CivilExecution.WriteAsync<object?>((doc, civilDoc, database, tr) =>
+    // v1.10.0: dos pasadas. En la primera COM crea los segmentos; la segunda (otra transaccion) ya ve las
+    // parcelas nuevas y les aplica estilo, estilo de etiqueta de area, etiquetas de segmentos y numeracion
+    // (en la Evaluacion Final las parcelas quedaban "Open Space" con una sola pasada).
+    return FromObjectsAsync();
+
+    async Task<object?> FromObjectsAsync()
+    {
+    var stage = await CivilExecution.WriteAsync<(string Site, bool Created, HashSet<string> Before, HashSet<string> SegBefore, List<string> Errors, List<string> Warnings)>((doc, civilDoc, database, tr) =>
     {
       var warnings = new List<string>();
       ObjectId siteId = ObjectId.Null;
@@ -473,7 +480,7 @@ public static class TareaLnCommands
         siteCreated = true;
       }
       var site = (Site)tr.GetObject(siteId, OpenMode.ForRead);
-      var before = new HashSet<ObjectId>(site.GetParcelIds().Cast<ObjectId>());
+      var before = new HashSet<string>(EvalLnCommands.ModelSpaceIds(database, tr, "AECC_PARCEL").Select(id => id.Handle.ToString()));
 
       if (handles.Count == 0)
       {
@@ -492,17 +499,24 @@ public static class TareaLnCommands
           "No hay lineas, arcos ni polilineas para convertir" + (string.IsNullOrWhiteSpace(layer) ? "." : $" en la capa '{layer}'."));
       }
 
-      var segBefore = new HashSet<ObjectId>(EvalLnCommands.ModelSpaceIds(database, tr, "AECC_PARCEL_SEGMENT"));
+      var segBefore = new HashSet<string>(EvalLnCommands.ModelSpaceIds(database, tr, "AECC_PARCEL_SEGMENT").Select(id => id.Handle.ToString()));
       var errors = CivilCom.AddParcelSegments(siteName, handles, erase);
+      return (siteName!, siteCreated, before, segBefore, errors, warnings);
+    });
+
+    return await CivilExecution.WriteAsync<object?>((doc, civilDoc, database, tr) =>
+    {
+      var warnings = stage.Warnings;
+      var errors = stage.Errors;
+      var site = FindSiteByName(civilDoc, tr, stage.Site);
       Dictionary<string, object?>? segLabels = null;
       if (labelSegments)
       {
-        var newSegs = EvalLnCommands.ModelSpaceIds(database, tr, "AECC_PARCEL_SEGMENT").Where(id => !segBefore.Contains(id)).ToList();
-        try { segLabels = EvalLnCommands.AddSegmentLabels(civilDoc, database, tr, newSegs, lineLabelStyle, curveLabelStyle, false); }
+        var newSegs = EvalLnCommands.ModelSpaceIds(database, tr, "AECC_PARCEL_SEGMENT").Where(id => !stage.SegBefore.Contains(id.Handle.ToString())).ToList();
+        try { segLabels = EvalLnCommands.AddSegmentLabels(civilDoc, database, tr, newSegs, lineLabelStyle, curveLabelStyle, false, doc); }
         catch (Exception ex) { warnings.Add("Etiquetas de segmento: " + ex.Message); }
       }
 
-      site = (Site)tr.GetObject(siteId, OpenMode.ForRead);
       ObjectId styleId = ObjectId.Null, labelId = ObjectId.Null;
       if (!string.IsNullOrWhiteSpace(style))
       {
@@ -513,18 +527,26 @@ public static class TareaLnCommands
         try { labelId = LookupUtils.GetParcelAreaLabelStyleId(civilDoc, tr, areaLabelStyle); } catch (Exception ex) { warnings.Add(ex.Message); }
       }
 
+      var newIds = site.GetParcelIds().Cast<ObjectId>().Where(id => !stage.Before.Contains(id.Handle.ToString())).ToList();
+      foreach (var pid in newIds)
+      {
+        var p = (Parcel)tr.GetObject(pid, OpenMode.ForWrite);
+        if (!styleId.IsNull) { try { p.StyleId = styleId; } catch (Exception ex) { warnings.Add($"Estilo {p.Name}: {ex.Message}"); } }
+        if (!labelId.IsNull) { try { p.AreaSelectionLabelStyleId = labelId; } catch (Exception ex) { warnings.Add($"Etiqueta {p.Name}: {ex.Message}"); } }
+      }
+
+      Dictionary<string, object?>? renumbered = null;
+      if (!string.IsNullOrWhiteSpace(renumber))
+      {
+        try { renumbered = EvalLnCommands.Renumber(civilDoc, tr, stage.Site, renumber, null, 1); }
+        catch (Exception ex) { warnings.Add("Renumerar: " + ex.Message); }
+      }
+
       var parcels = new List<Dictionary<string, object?>>();
       double total = 0;
-      foreach (ObjectId pid in site.GetParcelIds())
+      foreach (var pid in newIds)
       {
-        if (before.Contains(pid)) continue;
         var p = (Parcel)tr.GetObject(pid, OpenMode.ForRead);
-        if (!styleId.IsNull || !labelId.IsNull)
-        {
-          p.UpgradeOpen();
-          if (!styleId.IsNull) p.StyleId = styleId;
-          if (!labelId.IsNull) p.AreaSelectionLabelStyleId = labelId;
-        }
         double? perimeter = null;
         try { using var c = p.BaseCurve; perimeter = Math.Round(c.GetDistanceAtParameter(c.EndParam), 3); } catch { }
         total += p.Area;
@@ -539,27 +561,36 @@ public static class TareaLnCommands
         });
       }
       parcels = parcels.OrderBy(d => (int)d["number"]!).ToList();
-      Dictionary<string, object?>? renumbered = null;
-      if (!string.IsNullOrWhiteSpace(renumber))
-      {
-        try { renumbered = EvalLnCommands.Renumber(civilDoc, tr, siteName, renumber, null, 1); }
-        catch (Exception ex) { warnings.Add("Renumerar: " + ex.Message); }
-      }
+      var styles = parcels.Select(d => d["style"] as string).Distinct().ToList();
+      if (!string.IsNullOrWhiteSpace(style) && styles.Any(x => !string.Equals(x, style, StringComparison.OrdinalIgnoreCase)))
+        warnings.Add("Algunas parcelas no tomaron el estilo " + style + ".");
 
       return new Dictionary<string, object?>
       {
-        ["siteName"] = siteName,
-        ["siteCreated"] = siteCreated,
+        ["siteName"] = stage.Site,
+        ["siteCreated"] = stage.Created,
         ["sourceCount"] = handles.Count,
         ["eraseExisting"] = erase,
         ["parcelCount"] = parcels.Count,
         ["totalArea"] = Math.Round(total, 3),
-        ["parcels"] = parcels,
+        ["style"] = styles.Count == 1 ? styles[0] : null,
+        ["parcels"] = parcels.Select(d => new Dictionary<string, object?> { ["number"] = d["number"], ["name"] = d["name"], ["handle"] = d["handle"], ["area"] = d["area"], ["perimeter"] = d["perimeter"] }).ToList(),
         ["segmentLabels"] = segLabels,
-        ["renumbered"] = renumbered,
+        ["renumbered"] = renumbered == null ? null : true,
         ["errors"] = errors,
         ["warnings"] = warnings,
       };
     });
+    }
+  }
+
+  private static Site FindSiteByName(CivilDocument civilDoc, Transaction tr, string name)
+  {
+    foreach (ObjectId sid in civilDoc.GetSiteIds())
+    {
+      var s = (Site)tr.GetObject(sid, OpenMode.ForRead);
+      if (string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) return s;
+    }
+    throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND", $"No existe el emplazamiento '{name}'.");
   }
 }

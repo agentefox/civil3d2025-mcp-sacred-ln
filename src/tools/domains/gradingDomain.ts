@@ -607,7 +607,7 @@ export const GRADING_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_grading",
       displayName: "Civil 3D Grading",
-      description: "Lists, inspects, creates, deletes, and analyzes Civil 3D sites (emplazamientos), grading groups, gradings, and feature lines through a single domain tool. site_create sets name, display mode and parcel counters; feature_line_from_object converts a polyline/line/arc (by handle) into a feature line in a site. feature_line_insert_pi adds PIs at points, feature_line_insert_midpoints adds one PI at the middle of every segment (optional elevations), feature_line_set_elevations changes vertex elevations by index or x,y. feature_line_segments lists every segment (line/arc, length, grade) and the straight sides; feature_line_label_segments adds segment labels (mode straight_sides puts one at the middle of each straight side; lineStyle e.g. Grade over Distance). feature_line_offset_pis moves PIs perpendicular to their neighbours' chord by an offset (outside by default; default PIs = the odd ones inserted at midpoints).",
+      description: "Emplazamientos, grading y feature lines. site_create/site_list. feature_line_from_object: polilinea/linea/arco a feature line. feature_line_insert_pi, feature_line_insert_midpoints, feature_line_set_elevations, feature_line_offset_pis. feature_line_segments: tramos y lados rectos. feature_line_label_segments: etiquetas (mode straight_sides o all, lineStyle).",
       inputShape: canonicalGradingInputShape,
       supportedActions: [
         "group_list",

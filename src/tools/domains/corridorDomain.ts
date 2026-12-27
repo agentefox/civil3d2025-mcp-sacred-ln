@@ -482,7 +482,7 @@ export const CORRIDOR_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_corridor",
       displayName: "Civil 3D Corridor",
-      description: "Reads Civil 3D corridor data, controls rebuild, computes volumes, and manages regions and target mappings through a single domain tool. create = Create Corridor in one call (name, alignment, profile, assemblyName, surface target, style, layer, frequency) and returns baselines, regions and targets.",
+      description: "Obras lineales: get, rebuild, volumenes, regiones y objetivos. create = Create Corridor en una llamada (alignment, profile, assemblyName, surface, style, layer, frequency).",
       inputShape: canonicalCorridorInputShape,
       supportedActions: [
         "create",

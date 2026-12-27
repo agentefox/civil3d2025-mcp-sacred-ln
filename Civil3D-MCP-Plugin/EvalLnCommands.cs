@@ -271,12 +271,15 @@ public static class EvalLnCommands
     var order = (PluginRuntime.GetOptionalString(parameters, "order") ?? "clockwise").ToLowerInvariant();
     var start = PluginRuntime.GetOptionalString(parameters, "start");
     var startNumber = PluginRuntime.GetOptionalInt(parameters, "startNumber") ?? 1;
+    var sequence = ReadStrings(parameters, "sequence");
 
     return CivilExecution.WriteAsync<object?>((doc, civilDoc, db, tr) =>
-      Renumber(civilDoc, tr, siteName, order, start, startNumber));
+      Renumber(civilDoc, tr, siteName, order, start, startNumber, sequence));
   }
 
-  internal static Dictionary<string, object?> Renumber(CivilDocument civilDoc, Transaction tr, string siteName, string order, string? start, int startNumber)
+  // v1.10.0: sequence = orden explicito (nombre, numero o handle). Los numeros ocupados se liberan antes
+  // (numeracion temporal 100000+), asi no hay conflictos aunque otra parcela ya tenga el numero.
+  internal static Dictionary<string, object?> Renumber(CivilDocument civilDoc, Transaction tr, string siteName, string order, string? start, int startNumber, List<string>? sequence = null)
   {
     var site = FindSite(civilDoc, tr, siteName);
     var parcels = site.GetParcelIds().Cast<ObjectId>().Select(id => (Parcel)tr.GetObject(id, OpenMode.ForWrite)).ToList();
@@ -312,6 +315,18 @@ public static class EvalLnCommands
       }
       sorted = parcels.OrderBy(Key).ToList();
     }
+    if (sequence != null && sequence.Count > 0)
+    {
+      var picked = new List<Parcel>();
+      foreach (var key in sequence)
+      {
+        var p = parcels.FirstOrDefault(x => string.Equals(x.Name, key, StringComparison.OrdinalIgnoreCase)
+          || x.Number.ToString() == key || string.Equals(x.Handle.ToString(), key, StringComparison.OrdinalIgnoreCase))
+          ?? throw new JsonRpcDispatchException("CIVIL3D.OBJECT_NOT_FOUND", $"sequence: no existe la parcela '{key}'.");
+        if (!picked.Contains(p)) picked.Add(p);
+      }
+      sorted = picked.Concat(sorted.Where(p => !picked.Contains(p))).ToList();
+    }
 
     var tmp = 100000;
     foreach (var p in sorted) p.Number = tmp++;
@@ -325,7 +340,7 @@ public static class EvalLnCommands
         ["number"] = p.Number,
         ["name"] = p.Name,
         ["area"] = Math.Round(p.Area, 3),
-        ["perimeter"] = Perimeter(p),
+        ["handle"] = p.Handle.ToString(),
       });
     }
     var counterSet = CivilCom.Set(CivilCom.Site(site.Name), "NextAutoCounterParcel", n);
@@ -348,17 +363,22 @@ public static class EvalLnCommands
     var curveStyle = PluginRuntime.GetOptionalString(parameters, "curveStyle");
     var replace = PluginRuntime.GetOptionalBool(parameters, "replace") ?? false;
     var handles = ReadStrings(parameters, "handles");
+    var useCommand = PluginRuntime.GetOptionalBool(parameters, "useCommand") ?? true;
     return CivilExecution.WriteAsync<object?>((doc, civilDoc, db, tr) =>
     {
       var segIds = new List<ObjectId>();
       if (handles.Count > 0) segIds.AddRange(handles.Select(h => db.GetObjectId(false, new Handle(Convert.ToInt64(h, 16)), 0)));
       else segIds.AddRange(ModelSpaceIds(db, tr, "AECC_PARCEL_SEGMENT"));
-      return AddSegmentLabels(civilDoc, db, tr, segIds, lineStyle, curveStyle, replace);
+      return AddSegmentLabels(civilDoc, db, tr, segIds, lineStyle, curveStyle, replace, useCommand ? doc : null);
     });
   }
 
+  // v1.10.0 (Evaluacion Final): ParcelSegmentLabel.Create falla en segmentos cerrados (una polilinea cerrada
+  // convertida en parcela solo acepta ratio 0). Esos segmentos, y los abiertos que quedan dentro de ellos, se
+  // etiquetan con _AddParcelSegmentLabels eligiendo cada parcela en su AreaSelectionLabelLocation (verificado en
+  // Civil 3D 2025: etiqueta todos los tramos). El comando se pone en cola y corre al terminar esta llamada.
   internal static Dictionary<string, object?> AddSegmentLabels(CivilDocument civilDoc, Database db, Transaction tr,
-    IEnumerable<ObjectId> segIds, string? lineStyle, string? curveStyle, bool replace)
+    IEnumerable<ObjectId> segIds, string? lineStyle, string? curveStyle, bool replace, Autodesk.AutoCAD.ApplicationServices.Document? commandDoc = null)
   {
     var root = civilDoc.Styles.LabelStyles.ParcelLabelStyles;
     var lineId = FindLabelStyle(root.LineLabelStyles, tr, lineStyle);
@@ -374,24 +394,137 @@ public static class EvalLnCommands
       }
     }
     var count = 0;
+    var failed = new List<string>();
+    // poligonos de los segmentos cerrados
+    var closed = new List<(ObjectId Id, List<Point2d> Poly)>();
+    foreach (var sid in segSet)
+      if (tr.GetObject(sid, OpenMode.ForRead) is Curve cc && cc.Closed) closed.Add((sid, Sample(cc, 200)));
     foreach (var sid in segSet)
     {
-      if (tr.GetObject(sid, OpenMode.ForRead) is not Curve c) continue;
-      var parts = (int)Math.Round(c.EndParam);
+      if (tr.GetObject(sid, OpenMode.ForRead) is not Curve c || c.Closed) continue;
+      if (closed.Count > 0 && commandDoc != null)
+      {
+        var mid = c.GetPointAtDist(c.GetDistanceAtParameter(c.EndParam) / 2);
+        if (closed.Any(k => Inside(k.Poly, new Point2d(mid.X, mid.Y)))) continue; // lo etiqueta el comando
+      }
+      var parts = Math.Max(1, (int)Math.Round(c.EndParam));
       for (var i = 0; i < parts; i++)
       {
-        ParcelSegmentLabel.Create(sid, i + 0.5, lineId, curveId);
-        count++;
+        try { ParcelSegmentLabel.Create(sid, i + 0.5, lineId, curveId); count++; }
+        catch (Exception ex) { failed.Add($"{tr.GetObject(sid, OpenMode.ForRead).Handle}:{i} {ex.Message}"); }
       }
     }
+
+    string? queued = null;
+    var picks = new List<string>();
+    var warnings = new List<string>();
+    if (closed.Count > 0 && commandDoc != null)
+    {
+      foreach (var p in ModelSpaceIds(db, tr, "AECC_PARCEL").Select(id => (Parcel)tr.GetObject(id, OpenMode.ForRead)))
+      {
+        Point3d loc;
+        try { loc = p.AreaSelectionLabelLocation; } catch { continue; }
+        if (closed.Any(k => Inside(k.Poly, new Point2d(loc.X, loc.Y)))) picks.Add($"{loc.X:F3},{loc.Y:F3}");
+      }
+      if (picks.Count > 0)
+      {
+        warnings.AddRange(SetCommandLabelStyles(civilDoc, lineId, curveId));
+        queued = "_.ZOOM _E _AddParcelSegmentLabels " + string.Join("  ", picks) + "   ";
+        commandDoc.SendStringToExecute(queued, true, false, false);
+      }
+    }
+    else if (closed.Count > 0) warnings.Add($"{closed.Count} segmento(s) cerrado(s) sin etiquetar (useCommand=false).");
+
     return new Dictionary<string, object?>
     {
       ["segments"] = segSet.Count,
       ["labelsCreated"] = count,
       ["labelsRemoved"] = removed,
+      ["closedSegments"] = closed.Count,
+      ["parcelsByCommand"] = picks.Count,
+      ["queuedCommand"] = queued,
+      ["failed"] = failed,
+      ["warnings"] = warnings,
       ["lineStyle"] = StyleName(tr, lineId),
       ["curveStyle"] = StyleName(tr, curveId),
     };
+  }
+
+  private static List<Point2d> Sample(Curve c, int n)
+  {
+    var len = c.GetDistanceAtParameter(c.EndParam);
+    var pts = new List<Point2d>(n);
+    for (var i = 0; i < n; i++) { var q = c.GetPointAtDist(len * i / n); pts.Add(new Point2d(q.X, q.Y)); }
+    return pts;
+  }
+
+  private static bool Inside(List<Point2d> poly, Point2d p)
+  {
+    var inside = false;
+    for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+    {
+      var a = poly[i]; var b = poly[j];
+      if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X) inside = !inside;
+    }
+    return inside;
+  }
+
+  // Estilos por defecto que usara _AddParcelSegmentLabels (best effort por reflexion sobre las
+  // configuraciones de parcela del dibujo). Devuelve avisos si no encuentra donde fijarlos.
+  private static List<string> SetCommandLabelStyles(CivilDocument civilDoc, ObjectId lineId, ObjectId curveId)
+  {
+    var warnings = new List<string>();
+    var setLine = false; var setCurve = false;
+    try
+    {
+      var settings = civilDoc.Settings;
+      var getSettings = settings.GetType().GetMethods().FirstOrDefault(m => m.Name == "GetSettings" && m.IsGenericMethodDefinition && m.GetParameters().Length == 0);
+      var asm = settings.GetType().Assembly;
+      foreach (var t in asm.GetTypes().Where(t => t.Namespace == "Autodesk.Civil.Settings" && t.Name.Contains("Parcel") && t.Name.StartsWith("Settings")))
+      {
+        object? obj;
+        try { obj = getSettings?.MakeGenericMethod(t).Invoke(settings, null); } catch { continue; }
+        if (obj == null) continue;
+        Walk(obj, 0);
+      }
+    }
+    catch (Exception ex) { warnings.Add("Estilos del comando: " + ex.Message); }
+    if (!setLine || !setCurve) warnings.Add("El comando usa los estilos por defecto del dibujo para " + (!setLine && !setCurve ? "lineas y curvas" : !setLine ? "lineas" : "curvas") + ".");
+    return warnings;
+
+    void Walk(object obj, int depth)
+    {
+      foreach (var pi in obj.GetType().GetProperties())
+      {
+        if (pi.GetIndexParameters().Length > 0) continue;
+        var n = pi.Name;
+        object? v;
+        try { v = pi.GetValue(obj); } catch { continue; }
+        if (v == null) continue;
+        var isLine = n.Contains("LabelStyle") && n.Contains("Line") && !n.Contains("Area");
+        var isCurve = n.Contains("LabelStyle") && n.Contains("Curve") && !n.Contains("Area");
+        if (isLine || isCurve)
+        {
+          var target = isLine ? lineId : curveId;
+          if (TrySetId(obj, pi, v, target)) { if (isLine) setLine = true; else setCurve = true; }
+          continue;
+        }
+        if (depth < 2 && !pi.PropertyType.IsPrimitive && pi.PropertyType != typeof(string) && pi.PropertyType.Namespace?.StartsWith("Autodesk.Civil") == true)
+          Walk(v, depth + 1);
+      }
+    }
+
+    static bool TrySetId(object owner, System.Reflection.PropertyInfo pi, object value, ObjectId id)
+    {
+      try
+      {
+        if (pi.PropertyType == typeof(ObjectId) && pi.CanWrite) { pi.SetValue(owner, id); return true; }
+        var vp = value.GetType().GetProperty("Value");
+        if (vp != null && vp.PropertyType == typeof(ObjectId) && vp.CanWrite) { vp.SetValue(value, id); return true; }
+      }
+      catch { }
+      return false;
+    }
   }
 
   // ------------------------------------------------------------------ labelsDeclutter

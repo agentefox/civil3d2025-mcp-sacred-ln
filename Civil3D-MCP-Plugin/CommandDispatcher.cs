@@ -175,6 +175,8 @@ public static class CommandDispatcher
       "parcelsFromObjects" => TareaLnCommands.ParcelsFromObjectsAsync(parameters),
       "taskPrepare" => TaskFileCommands.TaskPrepareAsync(parameters),
       "taskPack" => TaskFileCommands.TaskPackAsync(parameters),
+      "taskSheet" => SheetLnCommands.TaskSheetAsync(parameters),
+      "taskPlot" => SheetLnCommands.TaskPlotAsync(parameters),
       "featureLineSegments" => TareaLnCommands.FeatureLineSegmentsAsync(parameters),
       "featureLineLabelSegments" => TareaLnCommands.FeatureLineLabelSegmentsAsync(parameters),
       "featureLineOffsetPIs" => EvalLnCommands.FeatureLineOffsetPIsAsync(parameters),

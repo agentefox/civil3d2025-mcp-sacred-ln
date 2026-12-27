@@ -66,6 +66,8 @@ const canonicalParcelInputShape = {
   order: z.enum(["clockwise", "counterclockwise", "north_south"]).optional().describe("renumber: sentido (por defecto horario desde la parcela mas al norte)"),
   start: z.string().optional().describe("renumber: nombre o numero de la parcela que sera la primera"),
   startNumber: z.number().int().optional().describe("renumber: numero inicial (por defecto 1)"),
+  sequence: z.array(z.string()).optional().describe("renumber: orden explicito (nombres, numeros o handles); el resto sigue despues"),
+  useCommand: z.boolean().optional().describe("segment_labels: segmentos cerrados con _AddParcelSegmentLabels (por defecto true)"),
   lineStyle: z.string().optional().describe("segment_labels: estilo de linea"),
   curveStyle: z.string().optional().describe("segment_labels: estilo de curva"),
   replace: z.boolean().optional().describe("segment_labels: borrar antes las etiquetas existentes de esos segmentos"),
@@ -178,8 +180,8 @@ const ParcelFromObjectsArgsSchema = z.object({
 });
 
 const ParcelLineworkCheckArgsSchema = z.object({ action: z.literal("linework_check"), layer: z.string().min(1), fix: z.boolean().optional(), tolerance: z.number().optional() });
-const ParcelRenumberArgsSchema = z.object({ action: z.literal("renumber"), siteName: z.string().optional(), order: z.enum(["clockwise", "counterclockwise", "north_south"]).optional(), start: z.string().optional(), startNumber: z.number().int().optional() });
-const ParcelSegmentLabelsArgsSchema = z.object({ action: z.literal("segment_labels"), handles: z.array(z.string()).optional(), lineStyle: z.string().optional(), curveStyle: z.string().optional(), replace: z.boolean().optional() });
+const ParcelRenumberArgsSchema = z.object({ action: z.literal("renumber"), siteName: z.string().optional(), order: z.enum(["clockwise", "counterclockwise", "north_south"]).optional(), start: z.string().optional(), startNumber: z.number().int().optional(), sequence: z.array(z.string()).optional() });
+const ParcelSegmentLabelsArgsSchema = z.object({ action: z.literal("segment_labels"), handles: z.array(z.string()).optional(), lineStyle: z.string().optional(), curveStyle: z.string().optional(), replace: z.boolean().optional(), useCommand: z.boolean().optional() });
 const ParcelLabelsDeclutterArgsSchema = z.object({ action: z.literal("labels_declutter"), annotationScale: z.string().optional(), step: z.number().optional(), maxOffset: z.number().optional(), types: z.array(z.enum(["parcel_segment", "general_segment"])).optional() });
 
 export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
@@ -229,7 +231,7 @@ export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
       safeForRetry: true,
       pluginMethods: ["parcelRenumber"],
       execute: async (args) => await withApplicationConnection(
-        async (appClient) => await appClient.sendCommand("parcelRenumber", { siteName: args.siteName ?? null, order: args.order ?? "clockwise", start: args.start ?? null, startNumber: args.startNumber ?? 1 }),
+        async (appClient) => await appClient.sendCommand("parcelRenumber", { siteName: args.siteName ?? null, order: args.order ?? "clockwise", start: args.start ?? null, startNumber: args.startNumber ?? 1, sequence: args.sequence ?? [] }),
       ),
     },
     segment_labels: {
@@ -241,7 +243,7 @@ export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
       safeForRetry: false,
       pluginMethods: ["parcelSegmentLabels"],
       execute: async (args) => await withApplicationConnection(
-        async (appClient) => await appClient.sendCommand("parcelSegmentLabels", { handles: args.handles ?? [], lineStyle: args.lineStyle ?? null, curveStyle: args.curveStyle ?? null, replace: args.replace ?? false }),
+        async (appClient) => await appClient.sendCommand("parcelSegmentLabels", { handles: args.handles ?? [], lineStyle: args.lineStyle ?? null, curveStyle: args.curveStyle ?? null, replace: args.replace ?? false, useCommand: args.useCommand ?? true }),
       ),
     },
     labels_declutter: {
@@ -394,7 +396,7 @@ export const PARCEL_DOMAIN_DEFINITION: DomainToolDefinition = {
     {
       toolName: "civil3d_parcel",
       displayName: "Civil 3D Parcel",
-      description: "Reads, creates, edits, adjusts, and reports Civil 3D parcel and site data through a single domain tool. inverse returns the Parcel Properties > Analysis inverse table (course, north, east, length per segment, clockwise from the point of beginning). from_objects = Create Parcel from Objects: converts lines/arcs/polylines (all in model space, a layer, or given handles) into parcel segments of a site (created if missing) and returns every new parcel with area and perimeter (lineLabelStyle/curveLabelStyle add segment labels, renumber numbers them from 1). linework_check reports (fix=true repairs) gaps, overshoots and duplicate vertices of the lines of a layer before from_objects. renumber numbers parcels clockwise from the northernmost (or start) parcel. segment_labels labels every piece of parcel segments. labels_declutter moves overlapping labels outwards with a leader.",
+      description: "Parcelas y emplazamientos. inverse: tabla Analysis (curso, norte, este, longitud). from_objects: Create Parcel from Objects (handles o layer; crea el site; aplica style, areaLabelStyle, etiquetas de segmentos y renumber). linework_check: huecos, sobresalidos y duplicados (fix=true repara). renumber: horario desde la mas al norte, o sequence explicita. segment_labels: etiqueta cada tramo (segmentos cerrados por comando). labels_declutter: separa etiquetas superpuestas.",
       inputShape: canonicalParcelInputShape,
       supportedActions: ["list_sites", "list", "get", "create", "edit", "lot_line_adjust", "report", "inverse", "from_objects", "linework_check", "renumber", "segment_labels", "labels_declutter"],
       resolveAction: (rawArgs) => ({

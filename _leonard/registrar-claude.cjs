@@ -15,8 +15,9 @@ j.mcpServers['civil3d-sacred'] = {
     CIVIL3D_TOOLS: [
       'civil3d_health', 'civil3d_drawing', 'civil3d_surface', 'civil3d_alignment', 'civil3d_profile',
       'civil3d_corridor', 'civil3d_section', 'civil3d_assembly', 'civil3d_point', 'civil3d_grading',
-      'civil3d_parcel', 'civil3d_superelevation', 'civil3d_quantity_takeoff', 'civil3d_geometry',
-      'civil3d_intersection', 'civil3d_pipe', 'civil3d_sac',
+      'civil3d_parcel', 'civil3d_geometry', 'civil3d_intersection', 'civil3d_pipe',
+      // v1.10.0 (menos tokens): civil3d_sac, civil3d_superelevation y civil3d_quantity_takeoff quedan fuera
+      // (~6 KB de esquema en cada turno). Para usarlos, agregarlos aqui y correr REGISTRAR-MCPS.
     ].join(','),
     CIVIL3D_FILE_ROOTS: 'D:\\ICIP;D:\\MCP',
   },

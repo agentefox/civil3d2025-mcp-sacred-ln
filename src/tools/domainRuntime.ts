@@ -20,6 +20,24 @@ function roundNumbers(_key: string, value: unknown) {
   return typeof value === "number" && !Number.isInteger(value) ? Math.round(value * 10000) / 10000 : value;
 }
 
+// v1.10.0 (Leonard): salida compacta = menos tokens. Quita campos null, "" , [] y {} de los objetos
+// (los elementos de los arreglos se conservan) y redondea a 4 decimales.
+export function pruneEmpty(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(pruneEmpty);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const c = pruneEmpty(v);
+      if (c === null || c === undefined || c === "") continue;
+      if (Array.isArray(c) && c.length === 0) continue;
+      if (typeof c === "object" && !Array.isArray(c) && Object.keys(c as object).length === 0) continue;
+      out[k] = c;
+    }
+    return out;
+  }
+  return value;
+}
+
 type JsonObject = Record<string, unknown>;
 
 interface ToolProgressExtra {
@@ -195,7 +213,7 @@ async function executeExposure(
       validatedResponse = checked.success ? checked.data : response;
     }
     const serializedResponse = COMPACT_OUTPUT
-      ? JSON.stringify(validatedResponse, roundNumbers)
+      ? JSON.stringify(pruneEmpty(validatedResponse), roundNumbers)
       : JSON.stringify(validatedResponse, null, 2);
     if (COMPACT_OUTPUT) {
       return { content: [{ type: "text" as const, text: serializedResponse }] };

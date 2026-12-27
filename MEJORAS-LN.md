@@ -27,6 +27,22 @@ Variables de entorno del servidor:
 - `CIVIL3D_TOOLS`: lista de herramientas a publicar.
 - `CIVIL3D_APPROVAL_MODE=disabled`: sin tokens de aprobacion.
 - `CIVIL3D_PORT=8081`.
+- v1.10.0: la salida compacta quita campos null, "", [] y {}; descripciones de parcel, grading, drawing y
+  corridor acortadas; `civil3d_sac`, `civil3d_superelevation` y `civil3d_quantity_takeoff` fuera de la lista
+  por defecto. Esquemas publicados: 35.5 KB -> 28.9 KB (-18 %) con las acciones nuevas incluidas.
+
+## v1.10.0 (27/12/2026) - Evaluacion Final
+- `civil3d_drawing task_sheet`: lamina en layout (A4-A1) con viewport a escala conocida (1:75 ... 1:5000,
+  CustomScale = 1000/n y escala de anotacion 1:n), cajetin, tabla (fila 0 encabezado), notas, norte y escala
+  grafica, en tres pasadas (layout + impresion; layout actual; contenido). Devuelve la ventana del modelo.
+- `civil3d_drawing task_plot`: imprime el layout a PDF con PublishEngine (DWG To PDF, papel ISO full bleed,
+  PlotType.Layout, 1:1, sin giro, BACKGROUNDPLOT=0). SetPlotOrigin/SetPlotCentered no se usan (eInvalidInput).
+- `civil3d_parcel from_objects`: dos pasadas; la segunda aplica style, areaLabelStyle, etiquetas y numeracion a
+  las parcelas nuevas (antes quedaban "Open Space"). Avisa si alguna no tomo el estilo.
+- `civil3d_parcel segment_labels`: los segmentos cerrados (polilinea cerrada convertida) se etiquetan con
+  `_AddParcelSegmentLabels` en el AreaSelectionLabelLocation de cada parcela interior (useCommand, por defecto
+  true); los abiertos con ParcelSegmentLabel.Create. Un error ya no corta todo: queda en `failed`.
+- `civil3d_parcel renumber`: `sequence` con el orden explicito (nombre, numero o handle); el resto sigue despues.
 
 ## Correcciones
 - Esquemas con tuplas reemplazados por arreglos de longitud 2 (parcel, section).
