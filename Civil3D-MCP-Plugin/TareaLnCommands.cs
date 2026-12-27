@@ -584,7 +584,7 @@ public static class TareaLnCommands
     }
   }
 
-  private static Site FindSiteByName(CivilDocument civilDoc, Transaction tr, string name)
+  private static Site FindSiteByName(Autodesk.Civil.ApplicationServices.CivilDocument civilDoc, Transaction tr, string name)
   {
     foreach (ObjectId sid in civilDoc.GetSiteIds())
     {
